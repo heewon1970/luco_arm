@@ -48,11 +48,10 @@ class JoyTeleop(Node):
         self.axis_y = p('axis_y', 0).value                      # 왼쪽 스틱 좌/우 -> 좌/우
         self.axis_x_sign = p('axis_x_sign', 1.0).value
         self.axis_y_sign = p('axis_y_sign', 1.0).value
-        # 위/아래: 트리거를 누른 만큼 속도. game_controller_node 는 트리거를 놓으면 0,
-        # 끝까지 누르면 -1 로 보내므로 trigger_sign = -1 로 0~1 로 바꿈
+        # 위/아래: 트리거를 누른 만큼 속도. game_controller_node 는 트리거를 놓으면 0 이고,
+        # 눌렀을 때 부호는 버전/패드마다 +1 또는 -1 이라 절댓값으로 읽음 (0~1)
         self.axis_up = p('axis_up', 5).value                    # RT / R2 -> 올리기
         self.axis_down = p('axis_down', 4).value                # LT / L2 -> 내리기
-        self.trigger_sign = p('trigger_sign', -1.0).value
         # 접근 각도: 오른쪽 스틱 위/아래 (위로 밀면 그리퍼 들기, 아래로 당기면 숙이기)
         self.axis_pitch = p('axis_pitch', 3).value
         self.axis_pitch_sign = p('axis_pitch_sign', -1.0).value
@@ -151,9 +150,9 @@ class JoyTeleop(Node):
         return sign * np.sign(a) * (abs(a) - self.deadzone) / (1.0 - self.deadzone)
 
     def _trigger(self, idx):
-        """트리거 -> 0(놓음) ~ 1(끝까지). 데드존 아래는 0."""
+        """트리거 -> 0(놓음) ~ 1(끝까지). 데드존 아래는 0. 놓았을 때 0 인 매핑(game_controller_node) 기준."""
         a = self.joy.axes[idx] if 0 <= idx < len(self.joy.axes) else 0.0
-        t = float(np.clip(self.trigger_sign * a, 0.0, 1.0))
+        t = float(np.clip(abs(a), 0.0, 1.0))
         if t < self.deadzone:
             return 0.0
         return (t - self.deadzone) / (1.0 - self.deadzone)

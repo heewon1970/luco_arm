@@ -2,7 +2,7 @@
 # (luco_joy 의 joy_format.hpp 는 joy_node 원시 번호라 번호가 다름. 섞어 쓰지 말 것)
 # 다른 패드라면 `ros2 topic echo /joy` 로 번호를 확인해서 바꾸세요.
 #   axes:    0 왼쪽X, 1 왼쪽Y, 2 오른쪽X, 3 오른쪽Y, 4 LT/L2, 5 RT/R2
-#            (스틱: 위/왼쪽 = +1, 트리거: 놓음 = 0, 끝까지 = -1)
+#            (스틱: 위/왼쪽 = +1, 트리거: 놓음 = 0, 끝까지 = ±1)
 #   buttons: 0 A/✕, 1 B/○, 2 X/□, 3 Y/△, 4 Back/Create, 5 Guide/PS, 6 Start/Options,
 #            7 L스틱, 8 R스틱, 9 LB/L1, 10 RB/R1, 11 십자 위, 12 십자 아래, 13 십자 왼쪽, 14 십자 오른쪽
 arm_joy_teleop:
@@ -31,8 +31,7 @@ arm_joy_teleop:
     axis_y_sign: 1.0
     # 트리거: 위/아래 (누른 만큼 속도)
     axis_up: 5             # R2 -> 올리기
-    axis_down: 4           # L2 -> 내리기
-    trigger_sign: -1.0     # 트리거를 눌렀는데 반응이 없으면 1.0 으로
+    axis_down: 4           # L2 -> 내리기 (트리거 값은 부호와 상관없이 절댓값으로 읽음)
     # 오른쪽 스틱 위/아래: 접근 각도 (끝 위치는 유지)
     axis_pitch: 3
     axis_pitch_sign: -1.0  # 위로 밀면 그리퍼 들기. 반대면 1.0
