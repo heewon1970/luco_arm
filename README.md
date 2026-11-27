@@ -6,7 +6,6 @@ Luco 매니퓰레이터(팔 4축 + 그리퍼, 다이나믹셀) ROS 2 Jazzy 패�
 |---|---|
 | `luco_arm_bringup` | 팔/그리퍼만 띄우는 bringup (진입점 xacro, 팔 ros2_control `ros2_control/luco_arm.ros2_control.xacro`, 컨트롤러 설정, launch) |
 | `luco_arm_teleop` | 게임패드로 끝점(x, y, z, 접근 각도)을 조종하는 텔레옵 (수치 IK) |
-| `luco2_description` | (사용 안 함) 예전 로봇 모델. 지금은 팀의 `luco_description` 을 씀 |
 
 로봇 모델은 **팀 `luco_ws` 의 `luco_description`** 을 쓴다 (이 저장소에는 없음).
 같은 워크스페이스에 `luco_description` 이 있어야 빌드/실행된다.
