@@ -17,8 +17,10 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import Joy, JointState
 from std_msgs.msg import String
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
+from visualization_msgs.msg import Marker, MarkerArray
 
 from luco_arm_teleop.kinematics import ArmKinematics
+from luco_arm_teleop.workspace import Workspace
 
 
 class JoyTeleop(Node):
@@ -58,6 +60,17 @@ class JoyTeleop(Node):
         self.gripper_open_button = p('gripper_open_button', 1).value    # B / ○
         self.gripper_closed = p('gripper_closed', -1.4).value
         self.gripper_open = p('gripper_open', 0.0).value
+        # 작업 공간 제한 (arm_base_link 기준). 기본값은 workspace.py / joy_teleop.yaml 설명 참고
+        self.workspace = Workspace(
+            list(p('workspace_min', [-0.65, -0.65, -0.20]).value),
+            list(p('workspace_max', [0.65, 0.65, 0.75]).value),
+            list(p('keep_out_boxes', [
+                -0.19, 0.48, -0.22, 0.29, -1.0, 0.09,    # 본체 + 바퀴
+                0.18, 0.36, -0.06, 0.13, -1.0, 0.20,     # 라이다
+                -0.21, -0.07, -0.07, 0.12, -1.0, 0.11,   # 카메라 마스트
+            ]).value))
+        self.check_links = list(p(
+            'keep_out_check_links', ['arm_link3', 'arm_link4', 'gripper_base_link']).value)
 
         self.kin = None
         self.q_meas = None
@@ -74,6 +87,9 @@ class JoyTeleop(Node):
         self.traj_pub = self.create_publisher(
             JointTrajectory, '/arm_controller/joint_trajectory', 10)
         self.target_pub = self.create_publisher(PointStamped, '~/target', 10)
+        # 작업 공간 박스를 RViz 에서 볼 수 있게 (MarkerArray 디스플레이 추가, 토픽 ~/workspace)
+        self.marker_pub = self.create_publisher(MarkerArray, '~/workspace', latched)
+        self.marker_pub.publish(self.workspace_markers())
         self.gripper = ActionClient(
             self, ParallelGripperCommand, '/gripper_controller/gripper_cmd')
         self.create_timer(1.0 / self.rate, self.on_timer)
@@ -88,6 +104,33 @@ class JoyTeleop(Node):
             return
         self.get_logger().info(
             f'arm chain {self.base_link} -> {self.tip_link}: {self.kin.joint_names}')
+
+    def workspace_markers(self):
+        arr = MarkerArray()
+        boxes = [(self.workspace.lo, self.workspace.hi, (0.2, 0.6, 1.0, 0.08))]
+        for b in self.workspace.boxes:
+            # 아래쪽이 -1 m 처럼 길게 잡힌 박스는 보기 좋게 바닥(허용 박스 아래면)에서 자름
+            lo = np.array([b[0], b[2], max(b[4], self.workspace.lo[2])])
+            hi = np.array([b[1], b[3], b[5]])
+            boxes.append((lo, hi, (1.0, 0.2, 0.2, 0.35)))
+        for i, (lo, hi, rgba) in enumerate(boxes):
+            m = Marker()
+            m.header.frame_id = self.base_link
+            m.ns = 'workspace' if i == 0 else 'keep_out'
+            m.id = i
+            m.type = Marker.CUBE
+            m.action = Marker.ADD
+            c = (lo + hi) / 2.0
+            m.pose.position.x, m.pose.position.y, m.pose.position.z = (float(v) for v in c)
+            m.pose.orientation.w = 1.0
+            m.scale.x, m.scale.y, m.scale.z = (float(v) for v in (hi - lo))
+            m.color.r, m.color.g, m.color.b, m.color.a = rgba
+            arr.markers.append(m)
+        return arr
+
+    def violation(self, q):
+        return self.workspace.violation(
+            self.kin.tcp_position(q), self.kin.link_positions(q, self.check_links))
 
     def on_joint_states(self, msg):
         if self.kin is None:
@@ -176,6 +219,10 @@ class JoyTeleop(Node):
         if not ok or np.max(np.abs(q - self.q_cmd)) > self.max_joint_step:
             # 도달 불가(작업 공간 끝, 관절 한계, 특이점) -> 이번 이동은 무시
             self.get_logger().warn('target unreachable, hold', throttle_duration_sec=1.0)
+            return
+        if not self.workspace.allows(self.violation(self.q_cmd), self.violation(q)):
+            # 바닥/최대 범위 밖이거나 본체·라이다·카메라 쪽으로 더 들어가는 이동 -> 무시
+            self.get_logger().warn('workspace limit, hold', throttle_duration_sec=1.0)
             return
 
         self.target, self.q_cmd = new_target, q

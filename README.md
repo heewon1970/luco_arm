@@ -85,3 +85,15 @@ ros2 launch luco_arm_teleop joy_teleop.launch.py
 | A(✕) / B(○) | 그리퍼 닫기 / 열기 |
 
 매핑과 속도는 `luco_arm_teleop/config/joy_teleop.yaml` 에서 바꾼다.
+
+### 작업 공간 제한
+
+텔레옵은 MoveIt 없이 간단한 박스로 충돌을 막는다 (`arm_base_link` 기준).
+
+- **허용 박스** (`workspace_min/max`): TCP 가 바닥이나 최대 범위를 넘지 않게
+- **금지 박스** (`keep_out_boxes`): 팔꿈치, 손목, 그리퍼 몸체, TCP 가 본체/라이다/카메라 마스트에 들어가지 않게
+- 이미 금지 영역에 걸친 자세(예: 접힌 자세)에서는 빠져나가는 방향으로만 움직일 수 있다
+- RViz 에서 MarkerArray 디스플레이로 `/arm_joy_teleop/workspace` 를 보면 박스가 보인다
+
+기본값은 URDF 충돌 모양에 여유를 더한 **초기값**이다. 조립한 로봇에서 실측해서 맞출 것.
+링크 사이(검사 지점 사이)의 충돌은 잡지 못한다.

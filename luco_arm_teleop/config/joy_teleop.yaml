@@ -40,3 +40,22 @@ arm_joy_teleop:
     gripper_open_button: 1   # ○
     gripper_closed: -1.4   # rad (gripper_left_joint1)
     gripper_open: 0.0
+
+    # ---- 작업 공간 제한 (arm_base_link 기준, m) ----
+    # 넘어가는 이동은 무시하고 'workspace limit, hold' 경고를 냄.
+    # RViz 에서 MarkerArray 디스플레이를 추가하고 토픽 /arm_joy_teleop/workspace 를 고르면 박스가 보임
+    # (파란 박스 = 허용 범위, 빨간 박스 = 금지 영역).
+    # !! 아래 값은 URDF 충돌 모양 + 여유 4~5 cm 로 잡은 보수적인 초기값. 조립 후 실측해서 고칠 것 !!
+
+    # TCP(손가락 사이)가 머물러야 하는 범위 [x, y, z]. z_min -0.20 = 바닥에서 약 4 cm 위
+    workspace_min: [-0.65, -0.65, -0.20]
+    workspace_max: [0.65, 0.65, 0.75]
+
+    # 금지 영역 [x_min, x_max, y_min, y_max, z_min, z_max] 를 6개씩 이어서 적음
+    keep_out_boxes: [
+      -0.19, 0.48, -0.22, 0.29, -1.0, 0.09,    # 본체 + 바퀴 (위로 z 0.09 까지)
+       0.18, 0.36, -0.06, 0.13, -1.0, 0.20,    # 라이다
+      -0.21, -0.07, -0.07, 0.12, -1.0, 0.11,   # 카메라 마스트
+    ]
+    # 금지 영역 검사 지점: 이 링크 원점들 + TCP (팔꿈치, 손목, 그리퍼 몸체)
+    keep_out_check_links: [arm_link3, arm_link4, gripper_base_link]

@@ -57,11 +57,12 @@ class ArmKinematics:
                 return default
             return [float(v) for v in el.get(attr).split()]
 
-        self._chain = []          # (origin 4x4, axis or None, joint name)
+        self._chain = []          # (origin 4x4, axis or None, child link name)
         self.joint_names = []
         lower, upper = [], []
         for j in chain_xml:
             name, jtype = j.get('name'), j.get('type')
+            child = j.find('child').get('link')
             o = j.find('origin')
             origin = np.eye(4)
             origin[:3, :3] = _rpy_to_rot(*floats(o, 'rpy', [0.0, 0.0, 0.0]))
@@ -70,7 +71,7 @@ class ArmKinematics:
                 if j.find('mimic') is not None:
                     raise ValueError(f'mimic joint in arm chain is not supported: {name}')
                 axis = floats(j.find('axis'), 'xyz', [1.0, 0.0, 0.0])
-                self._chain.append((origin, np.asarray(axis, dtype=float), name))
+                self._chain.append((origin, np.asarray(axis, dtype=float), child))
                 self.joint_names.append(name)
                 lim = j.find('limit')
                 if jtype == 'revolute' and lim is not None:
@@ -80,7 +81,7 @@ class ArmKinematics:
                     lower.append(-np.pi)
                     upper.append(np.pi)
             elif jtype == 'fixed':
-                self._chain.append((origin, None, name))
+                self._chain.append((origin, None, child))
             else:
                 raise ValueError(f'unsupported joint type in arm chain: {name} ({jtype})')
         if len(self.joint_names) != 4:
@@ -91,17 +92,33 @@ class ArmKinematics:
         self._approach = np.asarray(approach_axis, dtype=float)
         self._approach = self._approach / np.linalg.norm(self._approach)
 
-    def tip_transform(self, q):
+    def tip_transform(self, q, frames=None):
+        """base -> tip 변환. frames(dict)를 주면 체인 중간 링크들의 위치도 채워 줌."""
         t = np.eye(4)
         i = 0
-        for origin, axis, _ in self._chain:
+        for origin, axis, child in self._chain:
             t = t @ origin
             if axis is not None:
                 r = np.eye(4)
                 r[:3, :3] = _axis_angle_to_rot(axis, q[i])
                 t = t @ r
                 i += 1
+            if frames is not None:
+                frames[child] = t[:3, 3].copy()
         return t
+
+    def link_positions(self, q, links):
+        """체인 위 링크들의 원점 위치 (base 기준) 리스트."""
+        frames = {}
+        self.tip_transform(q, frames)
+        missing = [n for n in links if n not in frames]
+        if missing:
+            raise ValueError(f'links not in arm chain: {missing}')
+        return [frames[n] for n in links]
+
+    def tcp_position(self, q):
+        t = self.tip_transform(q)
+        return t[:3, :3] @ self._tcp + t[:3, 3]
 
     def task(self, q):
         """관절각 4개 -> [x, y, z, pitch]."""
