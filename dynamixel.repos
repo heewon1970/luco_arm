@@ -1,0 +1,16 @@
+# 실제 다이나믹셀 모터를 쓸 때 필요한 ROBOTIS 패키지 (mock 만 쓸 때는 필요 없음)
+# 사용법 (워크스페이스 src 폴더에서):
+#   vcs import < luco_arm/dynamixel.repos
+repositories:
+  DynamixelSDK:
+    type: git
+    url: https://github.com/ROBOTIS-GIT/DynamixelSDK.git
+    version: jazzy
+  dynamixel_interfaces:
+    type: git
+    url: https://github.com/ROBOTIS-GIT/dynamixel_interfaces.git
+    version: jazzy
+  dynamixel_hardware_interface:
+    type: git
+    url: https://github.com/ROBOTIS-GIT/dynamixel_hardware_interface.git
+    version: jazzy

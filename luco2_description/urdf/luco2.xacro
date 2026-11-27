@@ -1,0 +1,466 @@
+<?xml version="1.0" ?>
+<robot name="luco2" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+<xacro:include filename="$(find luco2_description)/urdf/materials.xacro" />
+<xacro:include filename="$(find luco2_description)/urdf/luco2.gazebo" />
+
+<!-- ================= Parameters (edit to match the real robot) ================= -->
+<!-- base_mass: Fusion reported 57.41 kg (default material). Put the measured weight here;
+     the inertia tensor is scaled automatically. -->
+<xacro:property name="base_mass" value="57.412592478350454" />
+<xacro:property name="base_mass_fusion" value="57.412592478350454" />
+<xacro:property name="base_scale" value="${base_mass / base_mass_fusion}" />
+
+<!-- Wheel: 9 inch (228.6 mm) diameter, 71.1 mm wide (measured from the STL).
+     Fusion reported 17 kg per wheel (solid default material) -> replaced with an estimate. -->
+<xacro:property name="wheel_mass" value="1.5" />
+<xacro:property name="wheel_radius" value="0.1143" />
+<xacro:property name="wheel_width" value="0.0711" />
+<xacro:property name="wheel_x" value="0.1778" />   <!-- joint x from base_link -->
+<xacro:property name="wheel_y" value="0.1439" />   <!-- joint y (inner face) from base_link -->
+<xacro:property name="wheel_z" value="0.053" />    <!-- axle height from base_link -->
+<xacro:property name="wheel_center_off" value="0.0323" /> <!-- joint -> wheel center along y -->
+
+<!-- Sensor offsets from base_link (measured, mm -> m) -->
+<!-- Lidar (velodyne): base_link -> velodyne = (125.45, 0, 306.4) mm -->
+<xacro:property name="laser_x" value="0.12545" />
+<xacro:property name="laser_y" value="0.0" />
+<xacro:property name="laser_z" value="0.3064" />
+<!-- IMU: base_link -> imu_link = (101.0, 2.25, 254.8) mm (2026-11-25)
+     lio.yaml t_bi / mapping.launch.py 정적 TF와 같은 값으로 유지 (SLAM에서 검증된 값) -->
+<xacro:property name="imu_x" value="0.101" />
+<xacro:property name="imu_y" value="0.00225" />
+<xacro:property name="imu_z" value="0.2548" />
+
+<!-- base_link origin is 61.3 mm above the ground (wheel bottom = 53 - 114.3 mm) -->
+<xacro:property name="base_height" value="${wheel_radius - wheel_z}" />
+
+<!-- ================= CAD mesh placement ================= -->
+<!-- The Fusion export stores every STL in the CAD assembly frame, which is
+     rotated about -85 deg (z) / 0.5 deg (x, y) from base_link and offset by tens of cm.
+     The transform below maps STL coordinates -> base_link (fitted to the wheel joints and the
+     old base_link mesh, residual < 0.001 mm). Every link frame here is parallel to base_link
+     at the zero pose, so a mesh only needs (cad_xyz - link position). -->
+<xacro:property name="cad_x" value="-0.03088" />
+<xacro:property name="cad_y" value="-0.34579" />
+<xacro:property name="cad_z" value="-0.01689" />
+<xacro:property name="cad_rpy" value="0.00768 -0.00838 -1.48353" />
+
+<!-- pos = "x y z" of the link frame in base_link at the zero pose -->
+<xacro:macro name="cad_mesh" params="mesh pos color">
+  <xacro:property name="p" value="${pos.split()}" />
+  <visual>
+    <origin xyz="${cad_x - float(p[0])} ${cad_y - float(p[1])} ${cad_z - float(p[2])}" rpy="${cad_rpy}"/>
+    <geometry>
+      <mesh filename="file://$(find luco2_description)/meshes/${mesh}.stl" scale="0.001 0.001 0.001"/>
+    </geometry>
+    <material name="${color}"/>
+  </visual>
+</xacro:macro>
+
+<xacro:macro name="box_collision" params="xyz size">
+  <collision>
+    <origin xyz="${xyz}" rpy="0 0 0"/>
+    <geometry>
+      <box size="${size}"/>
+    </geometry>
+  </collision>
+</xacro:macro>
+
+<!-- Inertia values: Fusion physical properties (default material), rotated into base_link axes.
+     Masses of the arm / gripper parts are NOT measured. -->
+<xacro:macro name="inertia" params="xyz mass ixx iyy izz ixy iyz ixz">
+  <inertial>
+    <origin xyz="${xyz}" rpy="0 0 0"/>
+    <mass value="${mass}"/>
+    <inertia ixx="${ixx}" iyy="${iyy}" izz="${izz}" ixy="${ixy}" iyz="${iyz}" ixz="${ixz}"/>
+  </inertial>
+</xacro:macro>
+
+<!-- Link frame positions in base_link at the zero pose (from the Fusion joints) -->
+<xacro:property name="camera_mount_pos"  value="-0.2103 -0.033 0.183" />
+<xacro:property name="camera_pan_pos"    value="-0.2679 -0.0081 0.186" />
+<xacro:property name="arm_base_pos"      value="-0.1453 -0.033 0.183" />
+<xacro:property name="arm1_pos"          value="-0.1778 0 0.2422" />
+<xacro:property name="arm2_pos"          value="-0.1778 0.026 0.298" />
+<xacro:property name="arm3_pos"          value="0.0522 0.0258 0.298" />
+<xacro:property name="arm4_pos"          value="-0.1278 0.0231 0.3321" />
+<xacro:property name="gripper_base_pos"  value="-0.2126 -0.0006 0.3321" />
+<xacro:property name="gripper_l1_pos"    value="-0.2475 -0.0489 0.35601" />
+<xacro:property name="gripper_l2_pos"    value="-0.2705 -0.02589 0.35661" />
+<xacro:property name="gripper_lf_pos"    value="-0.25212 -0.11373 0.35735" />
+<xacro:property name="gripper_r1_pos"    value="-0.2475 0.0481 0.35519" />
+<xacro:property name="gripper_r2_pos"    value="-0.2705 0.0251 0.35618" />
+<xacro:property name="gripper_rf_pos"    value="-0.25421 0.11275 0.35465" />
+
+<!-- joint origin = child position - parent position -->
+<xacro:macro name="rel_origin" params="child parent">
+  <xacro:property name="c" value="${child.split()}" />
+  <xacro:property name="q" value="${parent.split()}" />
+  <origin xyz="${float(c[0]) - float(q[0])} ${float(c[1]) - float(q[1])} ${float(c[2]) - float(q[2])}" rpy="0 0 0"/>
+</xacro:macro>
+
+<!-- ================= base_footprint / base_link ================= -->
+<link name="base_footprint"/>
+
+<joint name="base_joint" type="fixed">
+  <parent link="base_footprint"/>
+  <child link="base_link"/>
+  <origin xyz="0 0 ${base_height}" rpy="0 0 0"/>
+</joint>
+
+<link name="base_link">
+  <inertial>
+    <origin xyz="0.023022268841518888 -0.004280493727052341 0.1299723014309795" rpy="0 0 0"/>
+    <mass value="${base_mass}"/>
+    <inertia ixx="${0.725212*base_scale}" iyy="${1.731542*base_scale}" izz="${1.657914*base_scale}"
+             ixy="${-0.000303*base_scale}" iyz="${-0.002178*base_scale}" ixz="${-0.132178*base_scale}"/>
+  </inertial>
+  <xacro:cad_mesh mesh="base_link" pos="0 0 0" color="blue"/>
+  <!-- simplified collision: body box + lidar cylinder (the 8 MB mesh is too heavy for physics) -->
+  <collision>
+    <origin xyz="-0.006 0 0.118" rpy="0 0 0"/>
+    <geometry>
+      <box size="0.52 0.25 0.236"/>
+    </geometry>
+  </collision>
+  <collision>
+    <origin xyz="${laser_x} ${laser_y} 0.288" rpy="0 0 0"/>
+    <geometry>
+      <cylinder radius="0.052" length="0.106"/>
+    </geometry>
+  </collision>
+</link>
+
+<!-- ================= Wheels ================= -->
+<!-- side: 1 = left (+y), -1 = right (-y); front: 1 = front (+x), -1 = back (-x) -->
+<!-- mimic: name of the joint this wheel follows ('' = independent) -->
+<xacro:macro name="wheel" params="prefix side front mimic:=''">
+  <link name="${prefix}_wheel">
+    <inertial>
+      <origin xyz="0 ${side*wheel_center_off} 0" rpy="0 0 0"/>
+      <mass value="${wheel_mass}"/>
+      <inertia ixx="${wheel_mass*(3*wheel_radius*wheel_radius + wheel_width*wheel_width)/12}"
+               iyy="${wheel_mass*wheel_radius*wheel_radius/2}"
+               izz="${wheel_mass*(3*wheel_radius*wheel_radius + wheel_width*wheel_width)/12}"
+               ixy="0" iyz="0" ixz="0"/>
+    </inertial>
+    <xacro:cad_mesh mesh="${prefix}_wheel" pos="${front*wheel_x} ${side*wheel_y} ${wheel_z}" color="black"/>
+    <collision>
+      <origin xyz="0 ${side*wheel_center_off} 0" rpy="${pi/2} 0 0"/>
+      <geometry>
+        <cylinder radius="${wheel_radius}" length="${wheel_width}"/>
+      </geometry>
+    </collision>
+  </link>
+
+  <joint name="${prefix}_wheel_joint" type="continuous">
+    <origin xyz="${front*wheel_x} ${side*wheel_y} ${wheel_z}" rpy="0 0 0"/>
+    <parent link="base_link"/>
+    <child link="${prefix}_wheel"/>
+    <axis xyz="0 1 0"/>
+    <xacro:if value="${mimic != ''}">
+      <mimic joint="${mimic}" multiplier="1.0" offset="0.0"/>
+    </xacro:if>
+  </joint>
+</xacro:macro>
+
+<!-- back wheels follow the front wheel on the same side (chain 1:1) -->
+<xacro:wheel prefix="front_left"  side="1"  front="1"/>
+<xacro:wheel prefix="back_left"   side="1"  front="-1" mimic="front_left_wheel_joint"/>
+<xacro:wheel prefix="front_right" side="-1" front="1"/>
+<xacro:wheel prefix="back_right"  side="-1" front="-1" mimic="front_right_wheel_joint"/>
+
+<!-- ================= Sensors ================= -->
+<!-- LiDAR (Velodyne VLP-16). Frame name matches velodyne driver frame_id. -->
+<link name="velodyne"/>
+
+<joint name="velodyne_joint" type="fixed">
+  <parent link="base_link"/>
+  <child link="velodyne"/>
+  <origin xyz="${laser_x} ${laser_y} ${laser_z}" rpy="0 0 0"/>
+</joint>
+
+<!-- IMU (EBIMU). Frame name matches ebimu frame_id. -->
+<link name="imu_link"/>
+
+<joint name="imu_joint" type="fixed">
+  <parent link="base_link"/>
+  <child link="imu_link"/>
+  <!-- IMU는 base_link 대비 z축 -90도 장착 (lio.yaml r_bi와 같음) -->
+  <origin xyz="${imu_x} ${imu_y} ${imu_z}" rpy="0 0 ${-pi/2}"/>
+</joint>
+
+<!-- ================= Camera mast (pan) + head camera ================= -->
+<link name="camera_mount_link">
+  <xacro:inertia xyz="-0.05378 0.03946 -0.01631" mass="0.691"
+                 ixx="0.000334" iyy="0.000303" izz="0.000374" ixy="0.000039" iyz="0.000015" ixz="-0.000047"/>
+  <xacro:cad_mesh mesh="camera_mount_link" pos="${camera_mount_pos}" color="silver"/>
+  <xacro:box_collision xyz="-0.0351 0.034 -0.0175" size="0.086 0.079 0.05"/>
+</link>
+
+<joint name="camera_mount_joint" type="fixed">
+  <parent link="base_link"/>
+  <child link="camera_mount_link"/>
+  <xacro:rel_origin child="${camera_mount_pos}" parent="0 0 0"/>
+</joint>
+
+<link name="camera_pan_link">
+  <xacro:inertia xyz="-0.02392 0 0.03659" mass="0.415"
+                 ixx="0.000271" iyy="0.000126" izz="0.000266" ixy="0" iyz="0" ixz="0.000036"/>
+  <xacro:cad_mesh mesh="camera_pan_link" pos="${camera_pan_pos}" color="silver"/>
+  <xacro:box_collision xyz="-0.0155 0 0.0291" size="0.06 0.092 0.059"/>
+</link>
+
+<joint name="camera_pan_joint" type="revolute">
+  <parent link="camera_mount_link"/>
+  <child link="camera_pan_link"/>
+  <xacro:rel_origin child="${camera_pan_pos}" parent="${camera_mount_pos}"/>
+  <axis xyz="0 0 -1"/>
+  <limit lower="${-pi/2}" upper="${pi/2}" effort="100" velocity="100"/>
+</joint>
+
+<!-- Depth camera 1 (cam1): camera_pan_link -> (-36.779, 0, 32.657) mm, yaw 180, pitch 45 deg down.
+     Body frame convention (x forward, z up). Driver optical frames hang off head_camera_link. -->
+<link name="head_camera_link"/>
+
+<joint name="head_camera_joint" type="fixed">
+  <parent link="camera_pan_link"/>
+  <child link="head_camera_link"/>
+  <origin xyz="-0.036779 0 0.032657" rpy="0 ${pi/4} ${pi}"/>
+</joint>
+
+<link name="head_camera_optical_frame"/>
+
+<joint name="head_camera_optical_joint" type="fixed">
+  <parent link="head_camera_link"/>
+  <child link="head_camera_optical_frame"/>
+  <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+</joint>
+
+<!-- ================= Manipulator ================= -->
+<link name="arm_base_link">
+  <xacro:inertia xyz="-0.0322 0.02377 0.03011" mass="3.211"
+                 ixx="0.003138" iyy="0.003110" izz="0.004142" ixy="-0.000001" iyz="0.000049" ixz="0.000027"/>
+  <xacro:cad_mesh mesh="arm_base_link" pos="${arm_base_pos}" color="silver"/>
+  <xacro:box_collision xyz="-0.0325 0.024 0.0321" size="0.086 0.089 0.065"/>
+</link>
+
+<joint name="arm_base_joint" type="fixed">
+  <parent link="base_link"/>
+  <child link="arm_base_link"/>
+  <xacro:rel_origin child="${arm_base_pos}" parent="0 0 0"/>
+</joint>
+
+<!-- joint1: turret yaw -->
+<link name="arm_link1">
+  <xacro:inertia xyz="0 0.00027 0.03067" mass="1.106"
+                 ixx="0.000736" iyy="0.000636" izz="0.000454" ixy="0" iyz="-0.000012" ixz="0"/>
+  <xacro:cad_mesh mesh="arm_link1" pos="${arm1_pos}" color="silver"/>
+  <collision>
+    <origin xyz="0 0 0.0339" rpy="0 0 0"/>
+    <geometry>
+      <cylinder radius="0.031" length="0.073"/>
+    </geometry>
+  </collision>
+</link>
+
+<!-- joint1: base yaw. Dynamixel ID 1 (MX-106). 0 rad = raw 2048.
+     continuous 대신 ±180도로 제한 (케이블 꼬임 방지, Position Control 모드 범위 0~4095와 일치) -->
+<joint name="arm_joint1" type="revolute">
+  <parent link="arm_base_link"/>
+  <child link="arm_link1"/>
+  <xacro:rel_origin child="${arm1_pos}" parent="${arm_base_pos}"/>
+  <axis xyz="0 0 1"/>
+  <limit lower="${-pi}" upper="${pi}" effort="100" velocity="100"/>
+</joint>
+
+<!-- joint2: shoulder pitch. 0 = CAD pose (link2 lying forward, stowed) = lower limit.
+     + lifts the arm: 90 deg = straight up, 180 deg = pointing backward. -->
+<link name="arm_link2">
+  <xacro:inertia xyz="0.15339 -0.02605 0.0023" mass="2.076"
+                 ixx="0.000720" iyy="0.011005" izz="0.011127" ixy="-0.000026" iyz="0.000003" ixz="-0.000299"/>
+  <xacro:cad_mesh mesh="arm_link2" pos="${arm2_pos}" color="silver"/>
+  <xacro:box_collision xyz="0.1199 -0.0262 0.0128" size="0.263 0.063 0.068"/>
+</link>
+
+<joint name="arm_joint2" type="revolute">
+  <parent link="arm_link1"/>
+  <child link="arm_link2"/>
+  <xacro:rel_origin child="${arm2_pos}" parent="${arm1_pos}"/>
+  <axis xyz="0 -1 0"/>
+  <limit lower="0" upper="${pi}" effort="100" velocity="100"/>
+</joint>
+
+<!-- joint3: elbow (0 = folded back over link2). Dynamixel ID 3 (MX-106).
+     0~180도: Position Control 모드(0 rad = raw 2048)에서 2048~4095 범위 -->
+
+<link name="arm_link3">
+  <xacro:inertia xyz="-0.11377 -0.02601 0.03158" mass="1.364"
+                 ixx="0.000501" iyy="0.004382" izz="0.004560" ixy="0.00002" iyz="-0.000001" ixz="0.000282"/>
+  <xacro:cad_mesh mesh="arm_link3" pos="${arm3_pos}" color="silver"/>
+  <xacro:box_collision xyz="-0.09 -0.0262 0.0201" size="0.209 0.063 0.069"/>
+</link>
+
+<joint name="arm_joint3" type="revolute">
+  <parent link="arm_link2"/>
+  <child link="arm_link3"/>
+  <xacro:rel_origin child="${arm3_pos}" parent="${arm2_pos}"/>
+  <axis xyz="0 1 0"/>
+  <limit lower="0" upper="${pi}" effort="100" velocity="100"/>
+</joint>
+
+<!-- joint4: wrist pitch -->
+<link name="arm_link4">
+  <xacro:inertia xyz="-0.0518 -0.0237 0.00563" mass="1.324"
+                 ixx="0.000699" iyy="0.000872" izz="0.000862" ixy="0" iyz="0" ixz="0.000064"/>
+  <xacro:cad_mesh mesh="arm_link4" pos="${arm4_pos}" color="silver"/>
+  <xacro:box_collision xyz="-0.0393 -0.0237 0.014" size="0.101 0.058 0.069"/>
+</link>
+
+<joint name="arm_joint4" type="revolute">
+  <parent link="arm_link3"/>
+  <child link="arm_link4"/>
+  <xacro:rel_origin child="${arm4_pos}" parent="${arm3_pos}"/>
+  <axis xyz="0 1 0"/>
+  <limit lower="${-pi/2}" upper="${pi/2}" effort="100" velocity="100"/>
+</joint>
+
+<!-- joint5: wrist roll 자리. 실제 모터가 없어서 fixed로 둠 (팔 구동 관절은 joint1~4) -->
+<link name="gripper_base_link">
+  <xacro:inertia xyz="-0.02614 0.00006 0.00774" mass="2.415"
+                 ixx="0.004210" iyy="0.001595" izz="0.003628" ixy="-0.000001" iyz="0.000018" ixz="-0.000145"/>
+  <xacro:cad_mesh mesh="gripper_base_link" pos="${gripper_base_pos}" color="silver"/>
+  <xacro:box_collision xyz="-0.0309 0 0.0184" size="0.069 0.133 0.086"/>
+</link>
+
+<joint name="arm_joint5" type="fixed">
+  <parent link="arm_link4"/>
+  <child link="gripper_base_link"/>
+  <xacro:rel_origin child="${gripper_base_pos}" parent="${arm4_pos}"/>
+</joint>
+
+<!-- Depth camera 2 (cam2): gripper_base_link -> (-28.343, 0, 45.5) mm, pitch 90 deg up.
+     z: 실측 36.2 mm는 몸체 바닥, 57 mm(앞면)는 너무 높아 몸체 가운데(z 32~59 mm의 중간)로 둠 -->
+<link name="wrist_camera_link"/>
+
+<joint name="wrist_camera_joint" type="fixed">
+  <parent link="gripper_base_link"/>
+  <child link="wrist_camera_link"/>
+  <origin xyz="-0.028343 0 0.0455" rpy="0 ${-pi/2} 0"/>
+</joint>
+
+<link name="wrist_camera_optical_frame"/>
+
+<joint name="wrist_camera_optical_joint" type="fixed">
+  <parent link="wrist_camera_link"/>
+  <child link="wrist_camera_optical_frame"/>
+  <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+</joint>
+
+<!-- ================= Gripper (two parallelogram fingers) ================= -->
+<!-- Each finger is a 4-bar: link1 and link2 pivot on gripper_base_link and both hold the finger.
+     URDF cannot express the closed loop, so the finger hangs off link1 only:
+       gripper_<side>_joint1       : driven
+       gripper_<side>_joint2       : mimic joint1 x1   (link2 stays parallel to link1)
+       gripper_<side>_finger_joint : mimic joint1 x-1  (finger keeps its orientation)
+     The 4th loop joint (link2 -> finger) is implied by the mimic.
+     joint1 = 0 : open.  |joint1| = 1.5 rad : fingers meet in the middle (~1.52 rad).
+
+     양쪽 손가락은 다이나믹셀 2개(왼쪽 ID 5, 오른쪽 ID 6, MX-64)가 각각 구동하지만,
+     ros2_control/MoveIt에는 gripper_left_joint1 하나만 그리퍼 관절로 보임.
+     오른쪽은 gripper_left_joint1 x-1 로 따라감 (모터 2개로 나누는 건 ros2_control의 transmission 행렬).
+     mimic 사슬(mimic의 mimic)을 피하려고 모든 mimic은 gripper_left_joint1 을 직접 참조함. -->
+<!-- side: 1 = left (-y in base_link at the zero pose), -1 = right -->
+<xacro:macro name="gripper_finger" params="side_name side l1_pos l2_pos f_pos
+                                          **l1_inertia **l2_inertia **f_inertia
+                                          **l1_box **l2_box **f_box">
+  <link name="gripper_${side_name}_link1">
+    <xacro:insert_block name="l1_inertia"/>
+    <xacro:cad_mesh mesh="gripper_${side_name}_link1" pos="${l1_pos}" color="black"/>
+    <xacro:insert_block name="l1_box"/>
+  </link>
+  <link name="gripper_${side_name}_link2">
+    <xacro:insert_block name="l2_inertia"/>
+    <xacro:cad_mesh mesh="gripper_${side_name}_link2" pos="${l2_pos}" color="black"/>
+    <xacro:insert_block name="l2_box"/>
+  </link>
+  <link name="gripper_${side_name}_finger_link">
+    <xacro:insert_block name="f_inertia"/>
+    <xacro:cad_mesh mesh="gripper_${side_name}_finger_link" pos="${f_pos}" color="silver"/>
+    <xacro:insert_block name="f_box"/>
+  </link>
+
+  <joint name="gripper_${side_name}_joint1" type="revolute">
+    <parent link="gripper_base_link"/>
+    <child link="gripper_${side_name}_link1"/>
+    <xacro:rel_origin child="${l1_pos}" parent="${gripper_base_pos}"/>
+    <axis xyz="0 0 1"/>
+    <xacro:if value="${side == 1}">
+      <limit lower="-1.5" upper="0" effort="100" velocity="100"/>
+    </xacro:if>
+    <xacro:unless value="${side == 1}">
+      <limit lower="0" upper="1.5" effort="100" velocity="100"/>
+      <mimic joint="gripper_left_joint1" multiplier="-1.0" offset="0.0"/>
+    </xacro:unless>
+  </joint>
+
+  <!-- <side>_joint1 = side * gripper_left_joint1 이므로 multiplier에 side를 곱해 left_joint1을 직접 참조 -->
+  <joint name="gripper_${side_name}_joint2" type="revolute">
+    <parent link="gripper_base_link"/>
+    <child link="gripper_${side_name}_link2"/>
+    <xacro:rel_origin child="${l2_pos}" parent="${gripper_base_pos}"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-1.5" upper="1.5" effort="100" velocity="100"/>
+    <mimic joint="gripper_left_joint1" multiplier="${side * 1.0}" offset="0.0"/>
+  </joint>
+
+  <joint name="gripper_${side_name}_finger_joint" type="revolute">
+    <parent link="gripper_${side_name}_link1"/>
+    <child link="gripper_${side_name}_finger_link"/>
+    <xacro:rel_origin child="${f_pos}" parent="${l1_pos}"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-1.5" upper="1.5" effort="100" velocity="100"/>
+    <mimic joint="gripper_left_joint1" multiplier="${-side * 1.0}" offset="0.0"/>
+  </joint>
+</xacro:macro>
+
+<xacro:gripper_finger side_name="left" side="1"
+    l1_pos="${gripper_l1_pos}" l2_pos="${gripper_l2_pos}" f_pos="${gripper_lf_pos}">
+  <l1_inertia>
+    <xacro:inertia xyz="-0.00203 -0.02872 -0.02308" mass="0.130"
+                   ixx="0.000175" iyy="0.000096" izz="0.000088" ixy="-0.000005" iyz="0.000001" ixz="0"/>
+  </l1_inertia>
+  <l2_inertia>
+    <xacro:inertia xyz="-0.00229 -0.03236 -0.02403" mass="0.119"
+                   ixx="0.000147" iyy="0.000084" izz="0.000069" ixy="-0.000005" iyz="0" ixz="0"/>
+  </l2_inertia>
+  <f_inertia>
+    <xacro:inertia xyz="-0.04607 0.02688 -0.02353" mass="1.209"
+                   ixx="0.000436" iyy="0.001153" izz="0.001151" ixy="0.000208" iyz="0" ixz="-0.000001"/>
+  </f_inertia>
+  <l1_box><xacro:box_collision xyz="0 -0.0301 -0.0228" size="0.028 0.089 0.061"/></l1_box>
+  <l2_box><xacro:box_collision xyz="-0.0023 -0.0326 -0.024" size="0.023 0.084 0.06"/></l2_box>
+  <f_box><xacro:box_collision xyz="-0.0425 0.0196 -0.0235" size="0.103 0.058 0.048"/></f_box>
+</xacro:gripper_finger>
+
+<xacro:gripper_finger side_name="right" side="-1"
+    l1_pos="${gripper_r1_pos}" l2_pos="${gripper_r2_pos}" f_pos="${gripper_rf_pos}">
+  <l1_inertia>
+    <xacro:inertia xyz="-0.00295 0.02825 -0.02356" mass="0.130"
+                   ixx="0.000173" iyy="0.000097" izz="0.000088" ixy="0.000008" iyz="-0.000001" ixz="0"/>
+  </l1_inertia>
+  <l2_inertia>
+    <xacro:inertia xyz="-0.00333 0.03186 -0.02457" mass="0.119"
+                   ixx="0.000146" iyy="0.000085" izz="0.000069" ixy="0.000006" iyz="0" ixz="0"/>
+  </l2_inertia>
+  <f_inertia>
+    <xacro:inertia xyz="-0.04607 -0.02726 -0.02227" mass="1.209"
+                   ixx="0.000437" iyy="0.001152" izz="0.001151" ixy="-0.000207" iyz="0" ixz="0.000001"/>
+  </f_inertia>
+  <l1_box><xacro:box_collision xyz="-0.0009 0.0296 -0.0236" size="0.03 0.089 0.06"/></l1_box>
+  <l2_box><xacro:box_collision xyz="-0.0034 0.0321 -0.0246" size="0.025 0.084 0.06"/></l2_box>
+  <f_box><xacro:box_collision xyz="-0.0425 -0.0199 -0.0223" size="0.103 0.058 0.048"/></f_box>
+</xacro:gripper_finger>
+
+</robot>

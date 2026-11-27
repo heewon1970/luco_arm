@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<!-- 매니퓰레이터 전용 진입점: 로봇 모양 + 팔/그리퍼 ros2_control(다이나믹셀)만 사용.
+     바퀴용 luco.ros2_control.xacro 는 넣지 않음 (바퀴 드라이버 없이도 실행되게).
+     바퀴/카메라 팬 관절은 joint_state_publisher 가 0으로 채워서 RViz 에 표시만 됨.
+     인자 use_mock_arm, dxl_port_name 은 luco_arm.ros2_control.xacro 에서 선언됨. -->
+<robot name="luco2" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:include filename="$(find luco2_description)/urdf/luco2.xacro"/>
+  <xacro:include filename="$(find luco2_description)/ros2_control/luco_arm.ros2_control.xacro"/>
+</robot>

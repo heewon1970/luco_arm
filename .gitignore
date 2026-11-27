@@ -1,0 +1,13 @@
+# colcon 빌드 결과 (패키지 폴더 안에서 잘못 빌드했을 때 생기는 것 포함)
+build/
+install/
+log/
+
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+
+# 편집기
+.vscode/
+*.swp

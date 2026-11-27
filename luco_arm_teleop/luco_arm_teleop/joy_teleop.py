@@ -1,0 +1,196 @@
+"""조이스틱으로 팔 끝점(TCP)의 위치와 접근 각도를 직접 조종하는 노드.
+
+- deadman 버튼을 누르고 있는 동안만 움직임 (손을 떼면 그 자리에 멈춤)
+- 스틱 입력 -> 목표 (x, y, z, pitch) 를 조금씩 이동 -> 수치 IK -> /arm_controller/joint_trajectory
+- 목표가 작업 공간 밖이거나 관절 한계에 걸려 IK가 실패하면 그 방향으로는 더 가지 않음
+- 그리퍼: 버튼으로 열기/닫기 (/gripper_controller/gripper_cmd 액션)
+"""
+import numpy as np
+import rclpy
+from control_msgs.action import ParallelGripperCommand
+from geometry_msgs.msg import PointStamped
+from rclpy.action import ActionClient
+from rclpy.duration import Duration
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile
+from sensor_msgs.msg import Joy, JointState
+from std_msgs.msg import String
+from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
+
+from luco_arm_teleop.kinematics import ArmKinematics
+
+
+class JoyTeleop(Node):
+
+    def __init__(self):
+        super().__init__('arm_joy_teleop')
+        p = self.declare_parameter
+        # 기구학
+        self.base_link = p('base_link', 'arm_base_link').value
+        self.tip_link = p('tip_link', 'gripper_base_link').value
+        self.tcp_offset = list(p('tcp_offset', [-0.11, 0.0, 0.024]).value)
+        self.approach_axis = list(p('approach_axis', [-1.0, 0.0, 0.0]).value)
+        # 속도와 주기
+        self.rate = p('rate', 30.0).value
+        self.linear_speed = p('linear_speed', 0.08).value      # m/s (스틱 끝까지)
+        self.pitch_speed = p('pitch_speed', 0.6).value         # rad/s
+        self.max_joint_step = p('max_joint_step', 0.15).value  # rad, 한 주기 최대 관절 변화
+        self.deadzone = p('deadzone', 0.15).value
+        # 이 시간 동안 /joy 가 안 오면 멈춤 (조이스틱 연결이 끊겨도 계속 움직이지 않게)
+        self.joy_timeout = p('joy_timeout', 0.5).value
+        # 조이스틱 매핑 (기본값: joy 패키지 game_controller_node, Xbox 배치)
+        self.deadman_button = p('deadman_button', 9).value     # LB
+        self.axis_x = p('axis_x', 1).value                      # 왼쪽 스틱 위/아래 -> 앞/뒤
+        self.axis_y = p('axis_y', 0).value                      # 왼쪽 스틱 좌/우 -> 좌/우
+        self.axis_z = p('axis_z', 3).value                      # 오른쪽 스틱 위/아래 -> 위/아래
+        self.axis_x_sign = p('axis_x_sign', 1.0).value
+        self.axis_y_sign = p('axis_y_sign', 1.0).value
+        self.axis_z_sign = p('axis_z_sign', 1.0).value
+        self.pitch_down_button = p('pitch_down_button', 11).value  # 십자키 위 -> 더 아래로 숙임
+        self.pitch_up_button = p('pitch_up_button', 12).value      # 십자키 아래 -> 더 들어 올림
+        self.gripper_close_button = p('gripper_close_button', 0).value  # A
+        self.gripper_open_button = p('gripper_open_button', 1).value    # B
+        self.gripper_closed = p('gripper_closed', -1.4).value
+        self.gripper_open = p('gripper_open', 0.0).value
+
+        self.kin = None
+        self.q_meas = None
+        self.q_cmd = None
+        self.target = None
+        self.joy = None
+        self.prev_buttons = []
+        self.deadman_prev = False
+
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.create_subscription(String, '/robot_description', self.on_description, latched)
+        self.create_subscription(JointState, '/joint_states', self.on_joint_states, 10)
+        self.create_subscription(Joy, '/joy', self.on_joy, 10)
+        self.traj_pub = self.create_publisher(
+            JointTrajectory, '/arm_controller/joint_trajectory', 10)
+        self.target_pub = self.create_publisher(PointStamped, '~/target', 10)
+        self.gripper = ActionClient(
+            self, ParallelGripperCommand, '/gripper_controller/gripper_cmd')
+        self.create_timer(1.0 / self.rate, self.on_timer)
+        self.get_logger().info('waiting for /robot_description and /joint_states ...')
+
+    def on_description(self, msg):
+        try:
+            self.kin = ArmKinematics(msg.data, self.base_link, self.tip_link,
+                                     self.tcp_offset, self.approach_axis)
+        except ValueError as e:
+            self.get_logger().error(f'kinematics setup failed: {e}')
+            return
+        self.get_logger().info(
+            f'arm chain {self.base_link} -> {self.tip_link}: {self.kin.joint_names}')
+
+    def on_joint_states(self, msg):
+        if self.kin is None:
+            return
+        pos = dict(zip(msg.name, msg.position))
+        if all(n in pos for n in self.kin.joint_names):
+            self.q_meas = np.array([pos[n] for n in self.kin.joint_names])
+
+    def on_joy(self, msg):
+        self.joy = msg
+        self.joy_time = self.get_clock().now()
+
+    def _axis(self, idx, sign):
+        a = self.joy.axes[idx] if 0 <= idx < len(self.joy.axes) else 0.0
+        if abs(a) < self.deadzone:
+            return 0.0
+        # 데드존 밖을 0~1로 다시 늘려서 부드럽게 시작
+        return sign * np.sign(a) * (abs(a) - self.deadzone) / (1.0 - self.deadzone)
+
+    def _button(self, idx):
+        b = self.joy.buttons
+        return 0 <= idx < len(b) and b[idx] == 1
+
+    def _pressed(self, idx):
+        was = 0 <= idx < len(self.prev_buttons) and self.prev_buttons[idx] == 1
+        return self._button(idx) and not was
+
+    def send_gripper(self, position):
+        if not self.gripper.server_is_ready():
+            self.get_logger().warn('gripper action server not ready')
+            return
+        goal = ParallelGripperCommand.Goal()
+        goal.command.name = ['gripper_left_joint1']
+        goal.command.position = [float(position)]
+        self.gripper.send_goal_async(goal)
+
+    def on_timer(self):
+        if self.kin is None or self.q_meas is None or self.joy is None:
+            return
+        age = (self.get_clock().now() - self.joy_time).nanoseconds * 1e-9
+        if age > self.joy_timeout:
+            if self.deadman_prev:
+                self.get_logger().warn('/joy timeout, stop')
+            self.deadman_prev = False
+            return
+
+        if self._pressed(self.gripper_close_button):
+            self.send_gripper(self.gripper_closed)
+        if self._pressed(self.gripper_open_button):
+            self.send_gripper(self.gripper_open)
+
+        deadman = self._button(self.deadman_button)
+        if deadman and not self.deadman_prev:
+            # 누르는 순간 현재 자세에서 시작 (다른 명령으로 팔이 움직였어도 튀지 않게)
+            self.q_cmd = self.q_meas.copy()
+            self.target = self.kin.task(self.q_cmd)
+            x, y, z, ph = self.target
+            self.get_logger().info(
+                f'teleop start: tcp=({x:.3f}, {y:.3f}, {z:.3f}) m, pitch={np.degrees(ph):.1f} deg')
+        self.deadman_prev = deadman
+        self.prev_buttons = list(self.joy.buttons)
+        if not deadman:
+            return
+
+        dt = 1.0 / self.rate
+        v = np.array([
+            self._axis(self.axis_x, self.axis_x_sign),
+            self._axis(self.axis_y, self.axis_y_sign),
+            self._axis(self.axis_z, self.axis_z_sign),
+        ]) * self.linear_speed
+        w = (float(self._button(self.pitch_down_button))
+             - float(self._button(self.pitch_up_button))) * self.pitch_speed
+        if not v.any() and w == 0.0:
+            return
+
+        new_target = self.target + np.array([*(v * dt), w * dt])
+        q, ok = self.kin.ik(new_target, self.q_cmd)
+        if not ok or np.max(np.abs(q - self.q_cmd)) > self.max_joint_step:
+            # 도달 불가(작업 공간 끝, 관절 한계, 특이점) -> 이번 이동은 무시
+            self.get_logger().warn('target unreachable, hold', throttle_duration_sec=1.0)
+            return
+
+        self.target, self.q_cmd = new_target, q
+        traj = JointTrajectory()
+        traj.joint_names = self.kin.joint_names
+        pt = JointTrajectoryPoint()
+        pt.positions = q.tolist()
+        pt.time_from_start = Duration(seconds=3.0 * dt).to_msg()
+        traj.points = [pt]
+        self.traj_pub.publish(traj)
+
+        tgt = PointStamped()
+        tgt.header.frame_id = self.base_link
+        tgt.header.stamp = self.get_clock().now().to_msg()
+        tgt.point.x, tgt.point.y, tgt.point.z = (float(c) for c in self.target[:3])
+        self.target_pub.publish(tgt)
+
+
+def main():
+    rclpy.init()
+    node = JoyTeleop()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == '__main__':
+    main()

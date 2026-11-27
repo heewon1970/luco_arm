@@ -1,0 +1,136 @@
+<?xml version="1.0"?>
+<!-- Luco 팔 + 그리퍼 하드웨어 설정 (ros2_control, 다이나믹셀).
+     바퀴(VESC/CAN)는 luco.ros2_control.xacro 의 LucoSystem, 팔/그리퍼(U2D2/USB)는 여기 LucoArmSystem.
+     통신 버스가 달라서 ros2_control 시스템을 따로 둠.
+
+     진입점 xacro(luco_bringup/urdf/luco.urdf.xacro 등)에서 이 파일을 include 하고,
+     use_mock_arm:=true 면 다이나믹셀 대신 가짜 하드웨어(mock)로 실행.
+     바퀴 쪽 use_mock 과 분리되어 있어서 바퀴는 실제, 팔은 mock 처럼 따로 켤 수 있음.
+
+     관절(5) -> 모터(6) 매핑
+       arm_joint1          -> dxl1 (ID 1, MX-106)
+       arm_joint2          -> dxl2 (ID 2, MX-106)
+       arm_joint3          -> dxl3 (ID 3, MX-106)
+       arm_joint4          -> dxl4 (ID 4, MX-106)
+       gripper_left_joint1 -> dxl5 (ID 5, MX-64, 왼쪽 손가락)  x +1
+                           -> dxl6 (ID 6, MX-64, 오른쪽 손가락) x -1
+     나머지 그리퍼 관절(gripper_right_joint1 등)은 URDF mimic 이라 여기에 넣지 않음.
+     /joint_states 에 mimic 관절을 채우는 건 bringup 쪽 joint_state_publisher 가 담당.
+
+     단위: 0 rad = raw 2048 (dynamixel_hardware_interface 의 mx_*.model [unit info]).
+     조립 후 Homing Offset 으로 URDF 0 rad 자세가 2048 로 읽히게 맞출 것.
+     Homing Offset 은 여기서 쓰지 않음 (Wizard 로 EEPROM 에 저장한 값을 그대로 사용). -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:arg name="use_mock_arm" default="false"/>
+  <xacro:arg name="dxl_port_name" default="/dev/ttyUSB0"/>
+  <xacro:arg name="dxl_baud_rate" default="1000000"/>
+
+  <!-- 팔 관절 공통 모터 설정. Operating Mode 3 = Position Control (모터의 Min/Max Position Limit 적용) -->
+  <xacro:macro name="luco_arm_dxl" params="name id">
+    <gpio name="${name}">
+      <param name="type">dxl</param>
+      <param name="ID">${id}</param>
+      <command_interface name="Goal Position"/>
+      <state_interface name="Present Position"/>
+      <state_interface name="Present Velocity"/>
+      <state_interface name="Present Current"/>
+      <param name="Operating Mode">3</param>
+      <!-- 예전에 남아 있던 위치 한계(예: 2048~4095)를 지우고 한 바퀴 전체를 허용.
+           실제 관절 범위는 URDF <limit> 으로 소프트웨어에서 막음 -->
+      <param name="Min Position Limit">0</param>
+      <param name="Max Position Limit">4095</param>
+      <param name="Return Delay Time">0</param>
+      <!-- 처음엔 느리게: Profile Velocity 단위 0.229 rpm (50 = 약 11 rpm) -->
+      <param name="Profile Velocity">50</param>
+      <param name="Profile Acceleration">25</param>
+    </gpio>
+  </xacro:macro>
+
+  <!-- 그리퍼 손가락 모터. Operating Mode 5 = Current-based Position Control.
+       Goal Current 단위 3.36 mA (MX-64 2.0). 300 = 약 1.0 A, 쥐는 힘 상한. 실제로 쥐어 보며 조정 -->
+  <xacro:macro name="luco_gripper_dxl" params="name id">
+    <gpio name="${name}">
+      <param name="type">dxl</param>
+      <param name="ID">${id}</param>
+      <command_interface name="Goal Position"/>
+      <state_interface name="Present Position"/>
+      <state_interface name="Present Velocity"/>
+      <state_interface name="Present Current"/>
+      <param name="Operating Mode">5</param>
+      <param name="Return Delay Time">0</param>
+      <param name="Profile Velocity">50</param>
+      <param name="Profile Acceleration">25</param>
+      <param name="Goal Current">300</param>
+    </gpio>
+  </xacro:macro>
+
+  <xacro:macro name="luco_joint_interfaces" params="name">
+    <joint name="${name}">
+      <command_interface name="position"/>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+      <state_interface name="effort"/>
+    </joint>
+  </xacro:macro>
+
+  <ros2_control name="LucoArmSystem" type="system">
+    <hardware>
+      <xacro:if value="$(arg use_mock_arm)">
+        <plugin>mock_components/GenericSystem</plugin>
+        <!-- 명령 위치를 그대로 상태로 돌려줌 (실제 다이나믹셀 없이 테스트) -->
+      </xacro:if>
+      <xacro:unless value="$(arg use_mock_arm)">
+        <plugin>dynamixel_hardware_interface/DynamixelHardware</plugin>
+        <param name="port_name">$(arg dxl_port_name)</param>
+        <param name="baud_rate">$(arg dxl_baud_rate)</param>
+        <param name="error_timeout_ms">500</param>
+        <param name="dynamixel_model_folder">/param/dxl_model</param>
+        <param name="number_of_joints">5</param>
+        <param name="number_of_transmissions">6</param>
+        <!-- 행 = 관절(5), 열 = 모터(6). 그리퍼 관절 = 0.5*왼쪽 - 0.5*오른쪽 (양쪽 평균) -->
+        <param name="transmission_to_joint_matrix">
+          1, 0, 0, 0, 0,    0,
+          0, 1, 0, 0, 0,    0,
+          0, 0, 1, 0, 0,    0,
+          0, 0, 0, 1, 0,    0,
+          0, 0, 0, 0, 0.5, -0.5
+        </param>
+        <!-- 행 = 모터(6), 열 = 관절(5). 오른쪽 손가락 모터는 그리퍼 명령의 반대 부호.
+             조립 후 손가락이 반대로 움직이면 마지막 두 줄의 부호를 바꿀 것 -->
+        <param name="joint_to_transmission_matrix">
+          1, 0, 0, 0,  0,
+          0, 1, 0, 0,  0,
+          0, 0, 1, 0,  0,
+          0, 0, 0, 1,  0,
+          0, 0, 0, 0,  1,
+          0, 0, 0, 0, -1
+        </param>
+        <param name="disable_torque_at_init">true</param>
+        <param name="dynamixel_state_pub_msg_name">dynamixel_hardware_interface/dxl_state</param>
+        <param name="get_dynamixel_data_srv_name">dynamixel_hardware_interface/get_dxl_data</param>
+        <param name="set_dynamixel_data_srv_name">dynamixel_hardware_interface/set_dxl_data</param>
+        <param name="reboot_dxl_srv_name">dynamixel_hardware_interface/reboot_dxl</param>
+        <param name="set_dxl_torque_srv_name">dynamixel_hardware_interface/set_dxl_torque</param>
+      </xacro:unless>
+    </hardware>
+
+    <!-- 관절 순서 = 행렬의 관절 순서 -->
+    <xacro:luco_joint_interfaces name="arm_joint1"/>
+    <xacro:luco_joint_interfaces name="arm_joint2"/>
+    <xacro:luco_joint_interfaces name="arm_joint3"/>
+    <xacro:luco_joint_interfaces name="arm_joint4"/>
+    <xacro:luco_joint_interfaces name="gripper_left_joint1"/>
+
+    <!-- 모터 순서 = 행렬의 모터 순서 (mock 에서는 모터가 없으므로 넣지 않음) -->
+    <xacro:unless value="$(arg use_mock_arm)">
+      <xacro:luco_arm_dxl name="dxl1" id="1"/>
+      <xacro:luco_arm_dxl name="dxl2" id="2"/>
+      <xacro:luco_arm_dxl name="dxl3" id="3"/>
+      <xacro:luco_arm_dxl name="dxl4" id="4"/>
+      <xacro:luco_gripper_dxl name="dxl5" id="5"/>
+      <xacro:luco_gripper_dxl name="dxl6" id="6"/>
+    </xacro:unless>
+  </ros2_control>
+
+</robot>
