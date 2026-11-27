@@ -13,8 +13,9 @@ Luco 매니퓰레이터(팔 4축 + 그리퍼, 다이나믹셀) ROS 2 Jazzy 패�
 - `luco_description` 의 관절 한계는 모터 범위와 달라서(arm_joint1 continuous, arm_joint3 0~270도),
   텔레옵은 `joy_teleop.yaml` 의 `joint_lower/upper` 로 따로 제한한다.
 - `arm_joint5`(손목 roll)는 모델에는 있지만 모터가 없어서 0 rad 고정으로 계산한다.
-- `luco_description` 은 오른쪽 그리퍼가 mimic 이 아니라서 RViz 에서는 왼쪽 손가락만 움직인다
-  (실제 모터는 transmission 행렬로 양쪽 다 움직임).
+- 그리퍼는 `gripper_left_joint1` 하나만 구동 관절이고, 오른쪽 손가락 관절은 `luco_description` 에서
+  `gripper_left_joint1` 의 mimic(x-1) 이어야 RViz 에서 양쪽이 같이 움직인다
+  (2026-11-27 Luco 의 luco_description 에 반영. 실제 모터는 transmission 행렬로 양쪽 다 움직임).
 
 ## 하드웨어
 
