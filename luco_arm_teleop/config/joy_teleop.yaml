@@ -16,7 +16,10 @@ arm_joy_teleop:
     rate: 30.0
     linear_speed: 0.08     # m/s
     pitch_speed: 0.6       # rad/s
-    max_joint_step: 0.15   # rad / 주기
+    # rad / 주기. 넘으면 그 이동을 거부 (특이점 근처에서 관절이 급하게 도는 것 방지).
+    # 0.04 x 30 Hz = 1.2 rad/s = 모터 Profile Velocity 50 (약 11 rpm) 과 맞춤.
+    # Profile Velocity 를 올리면 이 값도 같이 올릴 것
+    max_joint_step: 0.04
     deadzone: 0.15
     joy_timeout: 0.5       # s, /joy 가 이 시간 동안 안 오면 멈춤
 

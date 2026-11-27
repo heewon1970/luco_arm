@@ -267,14 +267,19 @@
   </collision>
 </link>
 
+<!-- 팔 관절 한계의 바깥 끝. 정확히 pi 는 모터 값 4096 이 되어 Position Control 모드 범위(0~4095)를
+     1 넘음 (0 rad = 2048, 1 = 0.0015340 rad). 그래서 pi 대신 3.10 rad (= 4069) 로 둠.
+     약 2.4도 여유가 생겨 기구 끝에 부딪히는 것도 막음 -->
+<xacro:property name="arm_joint_max" value="3.10" />
+
 <!-- joint1: base yaw. Dynamixel ID 1 (MX-106). 0 rad = raw 2048.
-     continuous 대신 ±180도로 제한 (케이블 꼬임 방지, Position Control 모드 범위 0~4095와 일치) -->
+     continuous 대신 약 ±178도로 제한 (케이블 꼬임 방지, Position Control 모드 범위 0~4095 안쪽) -->
 <joint name="arm_joint1" type="revolute">
   <parent link="arm_base_link"/>
   <child link="arm_link1"/>
   <xacro:rel_origin child="${arm1_pos}" parent="${arm_base_pos}"/>
   <axis xyz="0 0 1"/>
-  <limit lower="${-pi}" upper="${pi}" effort="100" velocity="100"/>
+  <limit lower="${-arm_joint_max}" upper="${arm_joint_max}" effort="100" velocity="100"/>
 </joint>
 
 <!-- joint2: shoulder pitch. 0 = CAD pose (link2 lying forward, stowed) = lower limit.
@@ -291,11 +296,11 @@
   <child link="arm_link2"/>
   <xacro:rel_origin child="${arm2_pos}" parent="${arm1_pos}"/>
   <axis xyz="0 -1 0"/>
-  <limit lower="0" upper="${pi}" effort="100" velocity="100"/>
+  <limit lower="0" upper="${arm_joint_max}" effort="100" velocity="100"/>
 </joint>
 
 <!-- joint3: elbow (0 = folded back over link2). Dynamixel ID 3 (MX-106).
-     0~180도: Position Control 모드(0 rad = raw 2048)에서 2048~4095 범위 -->
+     0~약 178도: Position Control 모드(0 rad = raw 2048)에서 2048~4069 범위 -->
 
 <link name="arm_link3">
   <xacro:inertia xyz="-0.11377 -0.02601 0.03158" mass="1.364"
@@ -309,7 +314,7 @@
   <child link="arm_link3"/>
   <xacro:rel_origin child="${arm3_pos}" parent="${arm2_pos}"/>
   <axis xyz="0 1 0"/>
-  <limit lower="0" upper="${pi}" effort="100" velocity="100"/>
+  <limit lower="0" upper="${arm_joint_max}" effort="100" velocity="100"/>
 </joint>
 
 <!-- joint4: wrist pitch -->

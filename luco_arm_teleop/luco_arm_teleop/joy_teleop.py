@@ -35,7 +35,8 @@ class JoyTeleop(Node):
         self.rate = p('rate', 30.0).value
         self.linear_speed = p('linear_speed', 0.08).value      # m/s (스틱 끝까지)
         self.pitch_speed = p('pitch_speed', 0.6).value         # rad/s
-        self.max_joint_step = p('max_joint_step', 0.15).value  # rad, 한 주기 최대 관절 변화
+        # rad, 한 주기 최대 관절 변화. 기본 0.04 x 30 Hz = 1.2 rad/s (모터 Profile Velocity 50 과 맞춤)
+        self.max_joint_step = p('max_joint_step', 0.04).value
         self.deadzone = p('deadzone', 0.15).value
         # 이 시간 동안 /joy 가 안 오면 멈춤 (조이스틱 연결이 끊겨도 계속 움직이지 않게)
         self.joy_timeout = p('joy_timeout', 0.5).value

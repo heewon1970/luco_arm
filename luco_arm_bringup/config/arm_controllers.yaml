@@ -34,6 +34,13 @@ arm_controller:
 gripper_controller:
   ros__parameters:
     joint: gripper_left_joint1
+    # 물체에 막혀 멈추면(stall) 실패(aborted) 대신 성공으로 끝냄.
+    # 명령은 목표값으로 유지되므로 Current-based Position 모드의 Goal Current 만큼 계속 쥐고 있음
+    allow_stalling: true
+    # 이 속도(rad/s)보다 느린 상태가 stall_timeout(s) 동안 이어지면 멈춘 것으로 봄.
+    # 기본값 0.001 은 실제 모터 속도 잡음보다 작아 멈춤을 감지하지 못할 수 있음
+    stall_velocity_threshold: 0.05
+    stall_timeout: 1.0
     state_interfaces:
       - position
       - velocity
