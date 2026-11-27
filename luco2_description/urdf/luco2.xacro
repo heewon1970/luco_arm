@@ -52,7 +52,9 @@
   <visual>
     <origin xyz="${cad_x - float(p[0])} ${cad_y - float(p[1])} ${cad_z - float(p[2])}" rpy="${cad_rpy}"/>
     <geometry>
-      <mesh filename="file://$(find luco2_description)/meshes/${mesh}.stl" scale="0.001 0.001 0.001"/>
+      <!-- package:// 로 써야 다른 PC(노트북 RViz 등)에서도 각자 설치된 메시를 찾음.
+           file://$(find ...) 는 URDF를 만든 PC의 절대 경로가 박혀서 원격 PC에서 못 읽음 -->
+      <mesh filename="package://luco2_description/meshes/${mesh}.stl" scale="0.001 0.001 0.001"/>
     </geometry>
     <material name="${color}"/>
   </visual>
