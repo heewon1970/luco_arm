@@ -1,8 +1,10 @@
-# 조이스틱 매핑은 joy 패키지 game_controller_node (SDL 표준, Xbox 배치) 기준.
+# 조이스틱 매핑은 joy 패키지 game_controller_node (SDL 표준) 기준. Xbox / DualSense 공통 번호.
+# (luco_joy 의 joy_format.hpp 는 joy_node 원시 번호라 번호가 다름. 섞어 쓰지 말 것)
 # 다른 패드라면 `ros2 topic echo /joy` 로 번호를 확인해서 바꾸세요.
-#   axes:    0 왼쪽X, 1 왼쪽Y, 2 오른쪽X, 3 오른쪽Y, 4 LT, 5 RT
-#   buttons: 0 A, 1 B, 2 X, 3 Y, 4 Back, 5 Guide, 6 Start, 7 L스틱, 8 R스틱,
-#            9 LB, 10 RB, 11 십자 위, 12 십자 아래, 13 십자 왼쪽, 14 십자 오른쪽
+#   axes:    0 왼쪽X, 1 왼쪽Y, 2 오른쪽X, 3 오른쪽Y, 4 LT/L2, 5 RT/R2
+#            (스틱: 위/왼쪽 = +1, 트리거: 놓음 = 0, 끝까지 = -1)
+#   buttons: 0 A/✕, 1 B/○, 2 X/□, 3 Y/△, 4 Back/Create, 5 Guide/PS, 6 Start/Options,
+#            7 L스틱, 8 R스틱, 9 LB/L1, 10 RB/R1, 11 십자 위, 12 십자 아래, 13 십자 왼쪽, 14 십자 오른쪽
 arm_joy_teleop:
   ros__parameters:
     # 기구학 (luco2_description URDF 기준)
@@ -18,16 +20,20 @@ arm_joy_teleop:
     deadzone: 0.15
     joy_timeout: 0.5       # s, /joy 가 이 시간 동안 안 오면 멈춤
 
-    deadman_button: 9      # LB 누르고 있는 동안만 움직임
+    deadman_button: 9      # L1 누르고 있는 동안만 움직임
+    # 왼쪽 스틱: 위치 (앞뒤, 좌우)
     axis_x: 1              # 앞/뒤 (arm_base_link +x)
     axis_y: 0              # 좌/우 (+y)
-    axis_z: 3              # 위/아래 (+z)
     axis_x_sign: 1.0       # 반대로 움직이면 -1.0
     axis_y_sign: 1.0
-    axis_z_sign: 1.0
-    pitch_down_button: 11
-    pitch_up_button: 12
-    gripper_close_button: 0
-    gripper_open_button: 1
+    # 트리거: 위/아래 (누른 만큼 속도)
+    axis_up: 5             # R2 -> 올리기
+    axis_down: 4           # L2 -> 내리기
+    trigger_sign: -1.0     # 트리거를 눌렀는데 반응이 없으면 1.0 으로
+    # 오른쪽 스틱 위/아래: 접근 각도 (끝 위치는 유지)
+    axis_pitch: 3
+    axis_pitch_sign: -1.0  # 위로 밀면 그리퍼 들기. 반대면 1.0
+    gripper_close_button: 0  # ✕
+    gripper_open_button: 1   # ○
     gripper_closed: -1.4   # rad (gripper_left_joint1)
     gripper_open: 0.0

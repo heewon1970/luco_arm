@@ -1,7 +1,8 @@
 """조이스틱으로 팔 끝점(TCP)의 위치와 접근 각도를 직접 조종하는 노드.
 
-- deadman 버튼을 누르고 있는 동안만 움직임 (손을 떼면 그 자리에 멈춤)
-- 스틱 입력 -> 목표 (x, y, z, pitch) 를 조금씩 이동 -> 수치 IK -> /arm_controller/joint_trajectory
+- deadman 버튼(L1)을 누르고 있는 동안만 움직임 (손을 떼면 그 자리에 멈춤)
+- 왼쪽 스틱: 앞/뒤, 좌/우 / R2, L2: 올리기, 내리기 / 오른쪽 스틱 위아래: 접근 각도
+- 입력 -> 목표 (x, y, z, pitch) 를 조금씩 이동 -> 수치 IK -> /arm_controller/joint_trajectory
 - 목표가 작업 공간 밖이거나 관절 한계에 걸려 IK가 실패하면 그 방향으로는 더 가지 않음
 - 그리퍼: 버튼으로 열기/닫기 (/gripper_controller/gripper_cmd 액션)
 """
@@ -38,18 +39,22 @@ class JoyTeleop(Node):
         self.deadzone = p('deadzone', 0.15).value
         # 이 시간 동안 /joy 가 안 오면 멈춤 (조이스틱 연결이 끊겨도 계속 움직이지 않게)
         self.joy_timeout = p('joy_timeout', 0.5).value
-        # 조이스틱 매핑 (기본값: joy 패키지 game_controller_node, Xbox 배치)
-        self.deadman_button = p('deadman_button', 9).value     # LB
+        # 조이스틱 매핑 (기본값: joy 패키지 game_controller_node, Xbox / DualSense 배치)
+        self.deadman_button = p('deadman_button', 9).value     # LB / L1
         self.axis_x = p('axis_x', 1).value                      # 왼쪽 스틱 위/아래 -> 앞/뒤
         self.axis_y = p('axis_y', 0).value                      # 왼쪽 스틱 좌/우 -> 좌/우
-        self.axis_z = p('axis_z', 3).value                      # 오른쪽 스틱 위/아래 -> 위/아래
         self.axis_x_sign = p('axis_x_sign', 1.0).value
         self.axis_y_sign = p('axis_y_sign', 1.0).value
-        self.axis_z_sign = p('axis_z_sign', 1.0).value
-        self.pitch_down_button = p('pitch_down_button', 11).value  # 십자키 위 -> 더 아래로 숙임
-        self.pitch_up_button = p('pitch_up_button', 12).value      # 십자키 아래 -> 더 들어 올림
-        self.gripper_close_button = p('gripper_close_button', 0).value  # A
-        self.gripper_open_button = p('gripper_open_button', 1).value    # B
+        # 위/아래: 트리거를 누른 만큼 속도. game_controller_node 는 트리거를 놓으면 0,
+        # 끝까지 누르면 -1 로 보내므로 trigger_sign = -1 로 0~1 로 바꿈
+        self.axis_up = p('axis_up', 5).value                    # RT / R2 -> 올리기
+        self.axis_down = p('axis_down', 4).value                # LT / L2 -> 내리기
+        self.trigger_sign = p('trigger_sign', -1.0).value
+        # 접근 각도: 오른쪽 스틱 위/아래 (위로 밀면 그리퍼 들기, 아래로 당기면 숙이기)
+        self.axis_pitch = p('axis_pitch', 3).value
+        self.axis_pitch_sign = p('axis_pitch_sign', -1.0).value
+        self.gripper_close_button = p('gripper_close_button', 0).value  # A / ✕
+        self.gripper_open_button = p('gripper_open_button', 1).value    # B / ○
         self.gripper_closed = p('gripper_closed', -1.4).value
         self.gripper_open = p('gripper_open', 0.0).value
 
@@ -101,6 +106,14 @@ class JoyTeleop(Node):
         # 데드존 밖을 0~1로 다시 늘려서 부드럽게 시작
         return sign * np.sign(a) * (abs(a) - self.deadzone) / (1.0 - self.deadzone)
 
+    def _trigger(self, idx):
+        """트리거 -> 0(놓음) ~ 1(끝까지). 데드존 아래는 0."""
+        a = self.joy.axes[idx] if 0 <= idx < len(self.joy.axes) else 0.0
+        t = float(np.clip(self.trigger_sign * a, 0.0, 1.0))
+        if t < self.deadzone:
+            return 0.0
+        return (t - self.deadzone) / (1.0 - self.deadzone)
+
     def _button(self, idx):
         b = self.joy.buttons
         return 0 <= idx < len(b) and b[idx] == 1
@@ -150,10 +163,10 @@ class JoyTeleop(Node):
         v = np.array([
             self._axis(self.axis_x, self.axis_x_sign),
             self._axis(self.axis_y, self.axis_y_sign),
-            self._axis(self.axis_z, self.axis_z_sign),
+            self._trigger(self.axis_up) - self._trigger(self.axis_down),
         ]) * self.linear_speed
-        w = (float(self._button(self.pitch_down_button))
-             - float(self._button(self.pitch_up_button))) * self.pitch_speed
+        # pitch + = 아래로 숙임. 스틱 위(+1) * sign(-1) -> pitch 감소 -> 들기
+        w = self._axis(self.axis_pitch, self.axis_pitch_sign) * self.pitch_speed
         if not v.any() and w == 0.0:
             return
 
