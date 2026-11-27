@@ -4,9 +4,18 @@ Luco 매니퓰레이터(팔 4축 + 그리퍼, 다이나믹셀) ROS 2 Jazzy 패�
 
 | 패키지 | 내용 |
 |---|---|
-| `luco2_description` | 로봇 URDF/메시, ros2_control 설정 (바퀴: `luco.ros2_control.xacro`, 팔: `luco_arm.ros2_control.xacro`) |
-| `luco_arm_bringup` | 팔/그리퍼만 띄우는 bringup (진입점 xacro, 컨트롤러 설정, launch) |
+| `luco_arm_bringup` | 팔/그리퍼만 띄우는 bringup (진입점 xacro, 팔 ros2_control `ros2_control/luco_arm.ros2_control.xacro`, 컨트롤러 설정, launch) |
 | `luco_arm_teleop` | 게임패드로 끝점(x, y, z, 접근 각도)을 조종하는 텔레옵 (수치 IK) |
+| `luco2_description` | (사용 안 함) 예전 로봇 모델. 지금은 팀의 `luco_description` 을 씀 |
+
+로봇 모델은 **팀 `luco_ws` 의 `luco_description`** 을 쓴다 (이 저장소에는 없음).
+같은 워크스페이스에 `luco_description` 이 있어야 빌드/실행된다.
+
+- `luco_description` 의 관절 한계는 모터 범위와 달라서(arm_joint1 continuous, arm_joint3 0~270도),
+  텔레옵은 `joy_teleop.yaml` 의 `joint_lower/upper` 로 따로 제한한다.
+- `arm_joint5`(손목 roll)는 모델에는 있지만 모터가 없어서 0 rad 고정으로 계산한다.
+- `luco_description` 은 오른쪽 그리퍼가 mimic 이 아니라서 RViz 에서는 왼쪽 손가락만 움직인다
+  (실제 모터는 transmission 행렬로 양쪽 다 움직임).
 
 ## 하드웨어
 

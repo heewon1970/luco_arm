@@ -9,7 +9,8 @@
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
-  <exec_depend>luco2_description</exec_depend>
+  <!-- 팀 luco_ws 의 로봇 모델 패키지 (이 저장소에는 없음) -->
+  <exec_depend>luco_description</exec_depend>
   <exec_depend>xacro</exec_depend>
   <exec_depend>robot_state_publisher</exec_depend>
   <exec_depend>joint_state_publisher</exec_depend>

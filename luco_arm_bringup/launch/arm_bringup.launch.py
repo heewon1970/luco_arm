@@ -16,7 +16,7 @@ from launch_ros.actions import Node
 
 def launch_setup(context):
     share = get_package_share_directory('luco_arm_bringup')
-    description_share = get_package_share_directory('luco2_description')
+    description_share = get_package_share_directory('luco_description')
 
     robot_description = xacro.process_file(
         os.path.join(share, 'urdf', 'luco_arm.urdf.xacro'),
@@ -62,7 +62,7 @@ def launch_setup(context):
         Node(
             package='rviz2',
             executable='rviz2',
-            arguments=['-d', os.path.join(description_share, 'config', 'display.rviz')],
+            arguments=['-d', os.path.join(description_share, 'rviz', 'display.rviz')],
             condition=IfCondition(LaunchConfiguration('rviz')),
         ),
     ]

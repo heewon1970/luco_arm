@@ -35,7 +35,11 @@ def _wrap(a):
 
 class ArmKinematics:
 
-    def __init__(self, urdf_xml, base_link, tip_link, tcp_offset, approach_axis):
+    def __init__(self, urdf_xml, base_link, tip_link, tcp_offset, approach_axis,
+                 joint_names=None, joint_lower=None, joint_upper=None):
+        """joint_names: 실제로 움직이는 관절(4개). 체인 위의 다른 회전 관절(예: 모터 없는 손목 roll)은
+        0 rad 에 고정된 것으로 봄. None 이면 체인 위의 모든 회전 관절을 사용.
+        joint_lower/upper: 관절 한계. None 이면 URDF 의 <limit> 사용 (continuous 는 -pi~pi)."""
         # URDF는 파이썬 기본 XML 파서로 직접 읽음 (urdf_parser_py 설치가 필요 없게)
         root = ET.fromstring(urdf_xml)
         by_child = {}
@@ -59,6 +63,7 @@ class ArmKinematics:
 
         self._chain = []          # (origin 4x4, axis or None, child link name)
         self.joint_names = []
+        self.frozen_joints = []   # 체인에 있지만 움직이지 않는 것으로 본 관절
         lower, upper = [], []
         for j in chain_xml:
             name, jtype = j.get('name'), j.get('type')
@@ -67,7 +72,12 @@ class ArmKinematics:
             origin = np.eye(4)
             origin[:3, :3] = _rpy_to_rot(*floats(o, 'rpy', [0.0, 0.0, 0.0]))
             origin[:3, 3] = floats(o, 'xyz', [0.0, 0.0, 0.0])
-            if jtype in ('revolute', 'continuous'):
+            if (jtype in ('revolute', 'continuous') and joint_names is not None
+                    and name not in joint_names):
+                # 0 rad 에 고정 -> 회전 없음, 원점 변환만 적용
+                self._chain.append((origin, None, child))
+                self.frozen_joints.append(name)
+            elif jtype in ('revolute', 'continuous'):
                 if j.find('mimic') is not None:
                     raise ValueError(f'mimic joint in arm chain is not supported: {name}')
                 axis = floats(j.find('axis'), 'xyz', [1.0, 0.0, 0.0])
@@ -84,10 +94,15 @@ class ArmKinematics:
                 self._chain.append((origin, None, child))
             else:
                 raise ValueError(f'unsupported joint type in arm chain: {name} ({jtype})')
+        if joint_names is not None and list(joint_names) != self.joint_names:
+            raise ValueError(f'joint_names {list(joint_names)} must match the chain order '
+                             f'{self.joint_names} (and all must be on the chain)')
         if len(self.joint_names) != 4:
             raise ValueError(f'expected 4 actuated joints, got {self.joint_names}')
-        self.lower = np.array(lower)
-        self.upper = np.array(upper)
+        self.lower = np.array(lower if joint_lower is None else joint_lower, dtype=float)
+        self.upper = np.array(upper if joint_upper is None else joint_upper, dtype=float)
+        if self.lower.shape != (4,) or self.upper.shape != (4,) or np.any(self.lower >= self.upper):
+            raise ValueError('joint_lower / joint_upper must be 4 values with lower < upper')
         self._tcp = np.asarray(tcp_offset, dtype=float)
         self._approach = np.asarray(approach_axis, dtype=float)
         self._approach = self._approach / np.linalg.norm(self._approach)

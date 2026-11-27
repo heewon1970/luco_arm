@@ -3,7 +3,7 @@
      바퀴(VESC/CAN)는 luco.ros2_control.xacro 의 LucoSystem, 팔/그리퍼(U2D2/USB)는 여기 LucoArmSystem.
      통신 버스가 달라서 ros2_control 시스템을 따로 둠.
 
-     진입점 xacro(luco_bringup/urdf/luco.urdf.xacro 등)에서 이 파일을 include 하고,
+     로봇 모델(팀 luco_description)과 함께 luco_arm_bringup/urdf/luco_arm.urdf.xacro 에서 include 하고,
      use_mock_arm:=true 면 다이나믹셀 대신 가짜 하드웨어(mock)로 실행.
      바퀴 쪽 use_mock 과 분리되어 있어서 바퀴는 실제, 팔은 mock 처럼 따로 켤 수 있음.
 

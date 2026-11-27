@@ -33,6 +33,12 @@ class JoyTeleop(Node):
         self.tip_link = p('tip_link', 'gripper_base_link').value
         self.tcp_offset = list(p('tcp_offset', [-0.11, 0.0, 0.024]).value)
         self.approach_axis = list(p('approach_axis', [-1.0, 0.0, 0.0]).value)
+        # 움직이는 관절과 그 한계. URDF 의 한계(팀 luco_description 은 arm_joint1 continuous,
+        # arm_joint3 0~270도)는 모터 Position Control 범위(0~4095 = -pi~pi 근처)와 달라서 여기서 따로 정함.
+        # 체인 위의 다른 회전 관절(arm_joint5, 모터 없음)은 0 rad 고정으로 계산
+        self.arm_joints = list(p('arm_joints', ['arm_joint1', 'arm_joint2', 'arm_joint3', 'arm_joint4']).value)
+        self.joint_lower = list(p('joint_lower', [-3.10, 0.0, 0.0, -1.5708]).value)
+        self.joint_upper = list(p('joint_upper', [3.10, 3.10, 3.10, 1.5708]).value)
         # 속도와 주기
         self.rate = p('rate', 30.0).value
         self.linear_speed = p('linear_speed', 0.08).value      # m/s (스틱 끝까지)
@@ -97,12 +103,14 @@ class JoyTeleop(Node):
     def on_description(self, msg):
         try:
             self.kin = ArmKinematics(msg.data, self.base_link, self.tip_link,
-                                     self.tcp_offset, self.approach_axis)
+                                     self.tcp_offset, self.approach_axis,
+                                     self.arm_joints, self.joint_lower, self.joint_upper)
         except ValueError as e:
             self.get_logger().error(f'kinematics setup failed: {e}')
             return
         self.get_logger().info(
-            f'arm chain {self.base_link} -> {self.tip_link}: {self.kin.joint_names}')
+            f'arm chain {self.base_link} -> {self.tip_link}: {self.kin.joint_names}'
+            + (f' (fixed at 0: {self.kin.frozen_joints})' if self.kin.frozen_joints else ''))
 
     def workspace_markers(self):
         arr = MarkerArray()

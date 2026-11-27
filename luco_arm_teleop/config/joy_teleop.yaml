@@ -12,6 +12,12 @@ arm_joy_teleop:
     tip_link: gripper_base_link
     tcp_offset: [-0.11, 0.0, 0.024]     # gripper_base_link 기준 손가락 사이 지점 [m]
     approach_axis: [-1.0, 0.0, 0.0]     # 손가락이 뻗은 방향 (gripper_base_link 기준)
+    # 움직이는 관절과 한계 [rad]. URDF(luco_description) 의 한계 대신 이 값을 씀.
+    # 3.10 = 모터 값 4069 (Position Control 범위 0~4095 안쪽, 0 rad = 2048)
+    # 체인 위의 다른 회전 관절(arm_joint5 손목 roll, 모터 없음)은 0 rad 고정으로 계산
+    arm_joints: [arm_joint1, arm_joint2, arm_joint3, arm_joint4]
+    joint_lower: [-3.10, 0.0, 0.0, -1.5708]
+    joint_upper: [3.10, 3.10, 3.10, 1.5708]
 
     rate: 30.0
     linear_speed: 0.08     # m/s
