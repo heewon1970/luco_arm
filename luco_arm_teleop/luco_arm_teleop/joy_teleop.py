@@ -214,9 +214,21 @@ class JoyTeleop(Node):
         if not v.any() and w == 0.0:
             return
 
-        new_target = self.target + np.array([*(v * dt), w * dt])
-        q, ok = self.kin.ik(new_target, self.q_cmd)
-        if not ok or np.max(np.abs(q - self.q_cmd)) > self.max_joint_step:
+        delta = np.array([*(v * dt), w * dt])
+        new_target, q, ok = self.target + delta, None, False
+        # 관절이 한 주기에 max_joint_step 보다 많이 돌아야 하면 거부하지 않고 이동량을 줄여서 다시 풂
+        # (= 그 자세에서는 자동으로 느려짐). 특이점 근처처럼 아무리 줄여도 안 되면 그때 멈춤
+        for _ in range(4):
+            q, ok = self.kin.ik(new_target, self.q_cmd)
+            if not ok:
+                break
+            step = float(np.max(np.abs(q - self.q_cmd)))
+            if step <= self.max_joint_step:
+                break
+            delta = delta * (0.95 * self.max_joint_step / step)
+            new_target = self.target + delta
+            ok = False
+        if not ok:
             # 도달 불가(작업 공간 끝, 관절 한계, 특이점) -> 이번 이동은 무시
             self.get_logger().warn('target unreachable, hold', throttle_duration_sec=1.0)
             return
