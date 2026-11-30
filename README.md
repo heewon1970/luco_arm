@@ -21,10 +21,10 @@ Luco 매니퓰레이터(팔 4축 + 그리퍼, 다이나믹셀) ROS 2 Jazzy 패�
 
 | 관절 | 다이나믹셀 ID | 모델 | Operating Mode |
 |---|---|---|---|
-| `arm_joint1` (yaw) | 1 | MX-106(2.0) | 3 Position |
+| `arm_joint1` (yaw) | 1 | MX-64(2.0) | 3 Position |
 | `arm_joint2` (pitch) | 2 | MX-106(2.0) | 3 Position |
 | `arm_joint3` (pitch) | 3 | MX-106(2.0) | 3 Position |
-| `arm_joint4` (pitch) | 4 | MX-106(2.0) | 3 Position |
+| `arm_joint4` (pitch) | 4 | MX-64(2.0) | 3 Position |
 | 그리퍼 왼쪽 | 5 | MX-64(2.0) | 5 Current-based Position |
 | 그리퍼 오른쪽 | 6 | MX-64(2.0) | 5 Current-based Position |
 

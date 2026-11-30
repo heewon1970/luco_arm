@@ -8,10 +8,10 @@
      바퀴 쪽 use_mock 과 분리되어 있어서 바퀴는 실제, 팔은 mock 처럼 따로 켤 수 있음.
 
      관절(5) -> 모터(6) 매핑
-       arm_joint1          -> dxl1 (ID 1, MX-106)
+       arm_joint1          -> dxl1 (ID 1, MX-64)
        arm_joint2          -> dxl2 (ID 2, MX-106)
        arm_joint3          -> dxl3 (ID 3, MX-106)
-       arm_joint4          -> dxl4 (ID 4, MX-106)
+       arm_joint4          -> dxl4 (ID 4, MX-64)
        gripper_left_joint1 -> dxl5 (ID 5, MX-64, 왼쪽 손가락)  x +1
                            -> dxl6 (ID 6, MX-64, 오른쪽 손가락) x -1
      나머지 그리퍼 관절(gripper_right_joint1 등)은 URDF mimic 이라 여기에 넣지 않음.
