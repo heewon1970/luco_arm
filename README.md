@@ -15,9 +15,10 @@ Luco 매니퓰레이터(팔 4축 + 그리퍼, 다이나믹셀) ROS 2 Jazzy 패�
 - 2026-12-04 새 CAD 반영: 팔 아래 10 mm 스페이서(`arm_spacer_link`), 손목 roll(`arm_joint5`) 없음
   (그리퍼 베이스가 `arm_link4` 에 고정), 팔 관절 축이 약 1.76도 기울어짐.
   텔레옵의 `tcp_offset`, `approach_axis`, 작업 공간 박스를 여기에 맞춰 고침.
-- 그리퍼는 `gripper_left_joint1` 하나만 구동 관절이고, 오른쪽 손가락 관절은 `luco_description` 에서
-  `gripper_left_joint1` 의 mimic(x-1) 이어야 RViz 에서 양쪽이 같이 움직인다
-  (2026-11-27 Luco 의 luco_description 에 반영. 실제 모터는 transmission 행렬로 양쪽 다 움직임).
+- 그리퍼는 `gripper_left_joint1` 하나만 구동 관절이다. 팀 `luco_description` 은 오른쪽 손가락
+  (`gripper_right_joint1`)이 독립 관절이라, `arm_bringup.launch.py` 가 모델을 읽은 뒤 **메모리에서만**
+  `gripper_left_joint1` 의 mimic(x-1)으로 바꿔서 쓴다 (`luco_description` 파일은 수정하지 않음).
+  그래서 RViz 에서 양쪽이 같이 움직인다. 실제 모터는 transmission 행렬로 양쪽(ID 5, 6) 다 움직임.
 
 ## 하드웨어
 

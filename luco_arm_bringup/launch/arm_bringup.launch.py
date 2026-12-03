@@ -14,17 +14,51 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 
+GRIPPER_DRIVEN = 'gripper_left_joint1'
+GRIPPER_RIGHT = 'gripper_right_joint1'
+
+
+def mimic_right_gripper(doc):
+    """오른쪽 그리퍼를 왼쪽(gripper_left_joint1)의 mimic 으로 바꿈 (팀 luco_description 파일은 그대로 둠).
+
+    그리퍼 모터 2개(ID 5, 6)는 ros2_control 에서 관절 하나(gripper_left_joint1)로 묶여 있어서,
+    팀 모델처럼 오른쪽 gripper_right_joint1 이 독립 관절이면 RViz 에서 오른쪽 손가락이 0 에 멈춰 있음.
+    여기서 메모리 안의 URDF 만 고침:
+      - gripper_right_joint1 에 mimic(gripper_left_joint1 x -1) 추가
+      - gripper_right_joint1 을 따르던 mimic 들은 gripper_left_joint1 을 직접 따르게 (mimic 의 mimic 방지)
+    팀 모델에 이미 mimic 이 들어 있으면 아무것도 바꾸지 않음.
+    """
+    joints = {j.getAttribute('name'): j for j in doc.getElementsByTagName('joint')}
+    right = joints.get(GRIPPER_RIGHT)
+    if right is None or GRIPPER_DRIVEN not in joints or right.getElementsByTagName('mimic'):
+        return
+    for j in joints.values():
+        for m in j.getElementsByTagName('mimic'):
+            if m.getAttribute('joint') == GRIPPER_RIGHT:
+                # j = k * right + c,  right = -left  ->  j = -k * left + c
+                k = float(m.getAttribute('multiplier') or 1.0)
+                m.setAttribute('joint', GRIPPER_DRIVEN)
+                m.setAttribute('multiplier', str(-k))
+    mimic = doc.createElement('mimic')
+    mimic.setAttribute('joint', GRIPPER_DRIVEN)
+    mimic.setAttribute('multiplier', '-1.0')
+    mimic.setAttribute('offset', '0.0')
+    right.appendChild(mimic)
+
+
 def launch_setup(context):
     share = get_package_share_directory('luco_arm_bringup')
     description_share = get_package_share_directory('luco_description')
 
-    robot_description = xacro.process_file(
+    doc = xacro.process_file(
         os.path.join(share, 'urdf', 'luco_arm.urdf.xacro'),
         mappings={
             'use_mock_arm': LaunchConfiguration('use_mock_arm').perform(context),
             'dxl_port_name': LaunchConfiguration('port').perform(context),
         },
-    ).toxml()
+    )
+    mimic_right_gripper(doc)
+    robot_description = doc.toxml()
     controllers = os.path.join(share, 'config', 'arm_controllers.yaml')
 
     def spawner(name):
