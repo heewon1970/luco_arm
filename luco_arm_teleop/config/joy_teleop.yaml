@@ -10,11 +10,15 @@ arm_joy_teleop:
     # 기구학 (팀 luco_description URDF 기준)
     base_link: arm_base_link
     tip_link: gripper_base_link
-    tcp_offset: [-0.11, 0.0, 0.024]     # gripper_base_link 기준 손가락 사이 지점 [m]
-    approach_axis: [-1.0, 0.0, 0.0]     # 손가락이 뻗은 방향 (gripper_base_link 기준)
+    # 2026-12-04 새 CAD (팔 10 mm 스페이서, 그리퍼 베이스 원점 변경) 기준.
+    # TCP = 손가락 회전축 4개의 가운데에서 접근 방향으로 75 mm 앞 (이전 모델과 같은 기준)
+    tcp_offset: [-0.1047, 0.0189, 0.031]  # gripper_base_link 기준 손가락 사이 지점 [m]
+    # 손가락이 뻗은 방향 (gripper_base_link 기준). 새 CAD 에서 팔 평면이 약 1.76도 돌아가 있어서
+    # -x 에서 그만큼 기울임 (팔 관절 축 (0.030664, 0.99953, 0) 에 수직)
+    approach_axis: [-0.99953, 0.030664, 0.0]
     # 움직이는 관절과 한계 [rad]. URDF(luco_description) 의 한계 대신 이 값을 씀.
     # 3.10 = 모터 값 4069 (Position Control 범위 0~4095 안쪽, 0 rad = 2048)
-    # 체인 위의 다른 회전 관절(arm_joint5 손목 roll, 모터 없음)은 0 rad 고정으로 계산
+    # (새 CAD 에는 arm_joint5 가 없고 그리퍼 베이스가 arm_link4 에 고정됨)
     arm_joints: [arm_joint1, arm_joint2, arm_joint3, arm_joint4]
     joint_lower: [-3.10, 0.0, 0.0, -1.5708]
     joint_upper: [3.10, 3.10, 3.10, 1.5708]
@@ -51,16 +55,17 @@ arm_joy_teleop:
     # RViz 에서 MarkerArray 디스플레이를 추가하고 토픽 /arm_joy_teleop/workspace 를 고르면 박스가 보임
     # (파란 박스 = 허용 범위, 빨간 박스 = 금지 영역).
     # !! 아래 값은 URDF 충돌 모양 + 여유 4~5 cm 로 잡은 보수적인 초기값. 조립 후 실측해서 고칠 것 !!
+    # 2026-12-04: 새 CAD 에서 arm_base_link 원점이 y +49.8 mm, z +10 mm 옮겨져서 같은 만큼 빼서 옮김
 
-    # TCP(손가락 사이)가 머물러야 하는 범위 [x, y, z]. z_min -0.20 = 바닥에서 약 4 cm 위
-    workspace_min: [-0.65, -0.65, -0.20]
-    workspace_max: [0.65, 0.65, 0.75]
+    # TCP(손가락 사이)가 머물러야 하는 범위 [x, y, z]. z_min -0.21 = 바닥에서 약 4 cm 위
+    workspace_min: [-0.65, -0.70, -0.21]
+    workspace_max: [0.65, 0.60, 0.74]
 
     # 금지 영역 [x_min, x_max, y_min, y_max, z_min, z_max] 를 6개씩 이어서 적음
     keep_out_boxes: [
-      -0.19, 0.48, -0.22, 0.29, -1.0, 0.09,    # 본체 + 바퀴 (위로 z 0.09 까지)
-       0.18, 0.36, -0.06, 0.13, -1.0, 0.20,    # 라이다
-      -0.21, -0.07, -0.07, 0.12, -1.0, 0.11,   # 카메라 마스트
+      -0.19, 0.48, -0.27, 0.24, -1.0, 0.08,    # 본체 + 바퀴 (위로 z 0.08 까지)
+       0.18, 0.36, -0.11, 0.08, -1.0, 0.19,    # 라이다
+      -0.21, -0.07, -0.12, 0.07, -1.0, 0.10,   # 카메라 마스트
     ]
     # 금지 영역 검사 지점: 이 링크 원점들 + TCP (팔꿈치, 손목, 그리퍼 몸체)
     keep_out_check_links: [arm_link3, arm_link4, gripper_base_link]

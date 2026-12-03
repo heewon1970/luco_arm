@@ -1,11 +1,11 @@
 <?xml version="1.0"?>
 <!-- 매니퓰레이터 전용 진입점: 로봇 모양(팀 luco_description) + 팔/그리퍼 ros2_control(다이나믹셀).
      바퀴용 luco.ros2_control.xacro 는 넣지 않음 (바퀴 드라이버 없이도 실행되게).
-     바퀴/카메라 팬/손목 roll(arm_joint5, 모터 없음) 관절은 joint_state_publisher 가 0으로 채워서
+     바퀴/카메라 팬 관절은 joint_state_publisher 가 0으로 채워서
      RViz 에 표시만 됨.
      인자 use_mock_arm, dxl_port_name 은 luco_arm.ros2_control.xacro 에서 선언됨.
 
-     주의: luco_description 의 관절 한계(arm_joint1 continuous, arm_joint3 0~270도 등)는
+     주의: luco_description 의 관절 한계(arm_joint1 continuous, arm_joint3 0~180도 등)는
      모터 Position Control 범위와 다름. 텔레옵은 joy_teleop.yaml 의 joint_lower/upper 로 따로 제한함. -->
 <robot name="luco" xmlns:xacro="http://www.ros.org/wiki/xacro">
   <xacro:include filename="$(find luco_description)/urdf/luco_description.urdf.xacro"/>
