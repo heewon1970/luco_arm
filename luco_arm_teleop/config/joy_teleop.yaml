@@ -38,7 +38,7 @@ arm_joy_teleop:
     axis_x: 1              # 앞/뒤 (arm_base_link +x)
     axis_y: 0              # 좌/우 (+y)
     axis_x_sign: -1.0      # 2026-12-04 실제 조종해 보니 반대라서 -1.0 (스틱 위 = arm_base_link -x)
-    axis_y_sign: 1.0
+    axis_y_sign: -1.0      # 2026-12-04 반대라서 -1.0 (팔이 로봇 뒤쪽을 보고 있어서 앞뒤/좌우 둘 다 뒤집힘)
     # 트리거: 위/아래 (누른 만큼 속도)
     axis_up: 5             # R2 -> 올리기
     axis_down: 4           # L2 -> 내리기 (트리거 값은 부호와 상관없이 절댓값으로 읽음)
