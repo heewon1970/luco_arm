@@ -37,7 +37,7 @@ arm_joy_teleop:
     # 왼쪽 스틱: 위치 (앞뒤, 좌우)
     axis_x: 1              # 앞/뒤 (arm_base_link +x)
     axis_y: 0              # 좌/우 (+y)
-    axis_x_sign: 1.0       # 반대로 움직이면 -1.0
+    axis_x_sign: -1.0      # 2026-12-04 실제 조종해 보니 반대라서 -1.0 (스틱 위 = arm_base_link -x)
     axis_y_sign: 1.0
     # 트리거: 위/아래 (누른 만큼 속도)
     axis_up: 5             # R2 -> 올리기
