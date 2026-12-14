@@ -10,6 +10,7 @@
 import numpy as np
 import rclpy
 from control_msgs.action import ParallelGripperCommand
+from control_msgs.msg import JointTrajectoryControllerState
 from geometry_msgs.msg import PointStamped
 from rclpy.action import ActionClient
 from rclpy.duration import Duration
@@ -46,6 +47,9 @@ class JoyTeleop(Node):
         self.pitch_speed = p('pitch_speed', 0.6).value         # rad/s
         # rad, 한 주기 최대 관절 변화. 기본 0.04 x 30 Hz = 1.2 rad/s (모터 Profile Velocity 50 과 맞춤)
         self.max_joint_step = p('max_joint_step', 0.04).value
+        # rad. 명령이 실제 팔보다 이만큼 넘게 앞서 있으면 더 보내지 않고 기다림 (손을 뗐을 때 팔이
+        # 따라잡느라 더 움직이는 거리의 상한). 중력으로 처지는 양(2~4도)보다는 커야 함
+        self.max_lead = p('max_lead', 0.15).value
         self.deadzone = p('deadzone', 0.15).value
         # 이 시간 동안 /joy 가 안 오면 멈춤 (조이스틱 연결이 끊겨도 계속 움직이지 않게)
         self.joy_timeout = p('joy_timeout', 0.5).value
@@ -84,6 +88,8 @@ class JoyTeleop(Node):
 
         self.kin = None
         self.q_meas = None
+        self.q_ref = None          # 컨트롤러의 마지막 명령(기준) 위치
+        self.q_ref_time = None
         self.q_cmd = None
         self.target = None
         self.joy = None
@@ -95,6 +101,8 @@ class JoyTeleop(Node):
         self.create_subscription(String, '/robot_description', self.on_description, latched)
         self.create_subscription(JointState, '/joint_states', self.on_joint_states, 10)
         self.create_subscription(Joy, '/joy', self.on_joy, 10)
+        self.create_subscription(
+            JointTrajectoryControllerState, '/arm_controller/controller_state', self.on_ctrl_state, 10)
         self.traj_pub = self.create_publisher(
             JointTrajectory, '/arm_controller/joint_trajectory', 10)
         self.target_pub = self.create_publisher(PointStamped, '~/target', 10)
@@ -152,6 +160,25 @@ class JoyTeleop(Node):
         if all(n in pos for n in self.kin.joint_names):
             self.q_meas = np.array([pos[n] for n in self.kin.joint_names])
 
+    def on_ctrl_state(self, msg):
+        if self.kin is None or not msg.reference.positions:
+            return
+        pos = dict(zip(msg.joint_names, msg.reference.positions))
+        if all(n in pos for n in self.kin.joint_names):
+            self.q_ref = np.array([pos[n] for n in self.kin.joint_names])
+            self.q_ref_time = self.get_clock().now()
+
+    def start_q(self):
+        """조종 시작 자세. 실제 팔은 중력 때문에 명령보다 조금 처져 있으므로, 컨트롤러가 붙잡고 있는
+        명령 위치(기준값)에서 시작해야 L1 을 누를 때마다 팔이 그만큼 내려가지 않음.
+        기준값이 없거나 오래됐거나 측정값과 많이 다르면(다른 명령으로 움직인 경우 등) 측정값 사용."""
+        q = self.q_meas.copy()
+        if self.q_ref is not None and self.q_ref_time is not None:
+            age = (self.get_clock().now() - self.q_ref_time).nanoseconds * 1e-9
+            if age < 0.5 and np.max(np.abs(self.q_ref - q)) < 0.15:
+                q = self.q_ref.copy()
+        return np.clip(q, self.kin.lower, self.kin.upper)
+
     def on_joy(self, msg):
         self.joy = msg
         self.joy_time = self.get_clock().now()
@@ -208,7 +235,7 @@ class JoyTeleop(Node):
         deadman = self._button(self.deadman_button)
         if deadman and not self.deadman_prev:
             # 누르는 순간 현재 자세에서 시작 (다른 명령으로 팔이 움직였어도 튀지 않게)
-            self.q_cmd = self.q_meas.copy()
+            self.q_cmd = self.start_q()
             self.target = self.kin.task(self.q_cmd)
             x, y, z, ph = self.target
             self.get_logger().info(
@@ -236,6 +263,10 @@ class JoyTeleop(Node):
         # pitch + = 아래로 숙임. 스틱 위(+1) * sign(-1) -> pitch 감소 -> 들기
         w = self._axis(self.axis_pitch, self.axis_pitch_sign) * self.pitch_speed
         if not v.any() and w == 0.0:
+            return
+        if float(np.max(np.abs(self.q_cmd - self.q_meas))) > self.max_lead:
+            # 실제 팔이 명령을 못 따라오는 중 -> 따라올 때까지 목표를 더 밀지 않음
+            self.get_logger().warn('arm is lagging behind the command, wait', throttle_duration_sec=1.0)
             return
 
         delta = np.array([*(v * dt), w * dt])
@@ -299,6 +330,8 @@ class JoyTeleop(Node):
         self.get_logger().info(f'ready pose: moving to {np.round(self.ready_pose, 2).tolist()} rad')
 
     def step_ready(self, dt):
+        if float(np.max(np.abs(self.q_cmd - self.q_meas))) > self.max_lead:
+            return   # 실제 팔이 따라올 때까지 기다림
         step = self.ready_pose - self.q_cmd
         m = float(np.max(np.abs(step)))
         s = self.ready_speed * dt

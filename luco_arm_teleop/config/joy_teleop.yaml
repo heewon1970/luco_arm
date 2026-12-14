@@ -30,6 +30,8 @@ arm_joy_teleop:
     # 0.04 x 30 Hz = 1.2 rad/s = 모터 Profile Velocity 50 (약 11 rpm) 과 맞춤.
     # Profile Velocity 를 올리면 이 값도 같이 올릴 것
     max_joint_step: 0.04
+    # 명령이 실제 팔보다 이 값(rad)보다 앞서면 기다림. 손을 뗐을 때 더 움직이는 양의 상한
+    max_lead: 0.15
     deadzone: 0.15
     joy_timeout: 0.5       # s, /joy 가 이 시간 동안 안 오면 멈춤
 

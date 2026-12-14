@@ -27,7 +27,10 @@
   <xacro:arg name="dxl_baud_rate" default="1000000"/>
 
   <!-- 팔 관절 공통 모터 설정. Operating Mode 3 = Position Control (모터의 Min/Max Position Limit 적용) -->
-  <xacro:macro name="luco_arm_dxl" params="name id">
+  <!-- i_gain: 모터 Position I Gain (KI = 값 / 65536, MX 2.0 기본값 0).
+       무게를 드는 관절(2, 3, 4)은 위치 제어만으로는 중력 때문에 목표보다 2~4도 처져서(2026-12-14 실측),
+       I 게인으로 남은 오차를 천천히 없앰. 떨리거나 목표를 넘었다 돌아오면 값을 줄일 것 -->
+  <xacro:macro name="luco_arm_dxl" params="name id i_gain:=0">
     <gpio name="${name}">
       <param name="type">dxl</param>
       <param name="ID">${id}</param>
@@ -44,6 +47,7 @@
       <!-- 처음엔 느리게: Profile Velocity 단위 0.229 rpm (50 = 약 11 rpm) -->
       <param name="Profile Velocity">50</param>
       <param name="Profile Acceleration">25</param>
+      <param name="Position I Gain">${i_gain}</param>
     </gpio>
   </xacro:macro>
 
@@ -130,9 +134,9 @@
     <!-- 모터 순서 = 행렬의 모터 순서 (mock 에서는 모터가 없으므로 넣지 않음) -->
     <xacro:unless value="$(arg use_mock_arm)">
       <xacro:luco_arm_dxl name="dxl1" id="1"/>
-      <xacro:luco_arm_dxl name="dxl2" id="2"/>
-      <xacro:luco_arm_dxl name="dxl3" id="3"/>
-      <xacro:luco_arm_dxl name="dxl4" id="4"/>
+      <xacro:luco_arm_dxl name="dxl2" id="2" i_gain="300"/>
+      <xacro:luco_arm_dxl name="dxl3" id="3" i_gain="300"/>
+      <xacro:luco_arm_dxl name="dxl4" id="4" i_gain="300"/>
       <xacro:luco_gripper_dxl name="dxl5" id="5"/>
       <xacro:luco_gripper_dxl name="dxl6" id="6"/>
     </xacro:unless>

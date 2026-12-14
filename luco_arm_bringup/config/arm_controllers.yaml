@@ -29,6 +29,11 @@ arm_controller:
     state_interfaces:
       - position
       - velocity
+    # 새 궤적을 '측정 위치'가 아니라 '마지막 명령 위치'에서 이어서 보간.
+    # 텔레옵이 30 Hz 로 짧은 궤적을 계속 보내는데, false(기본값)면 실제 팔이 조금만 늦어도
+    # 매번 측정 위치로 끌려와서 조종 중엔 느리게 따라오고, 손을 떼면 남은 거리를 한 번에 따라잡음
+    # (2026-12-14 실물 bag 에서 확인: 명령 0.82 rad 일 때 기준값 0.29 rad 에 머묾)
+    interpolate_from_desired_state: true
 
 # 0 = 열림, -1.5 = 닫힘 (gripper_left_joint1, rad)
 gripper_controller:
