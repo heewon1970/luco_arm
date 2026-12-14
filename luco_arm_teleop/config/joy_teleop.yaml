@@ -60,6 +60,20 @@ arm_joy_teleop:
     ready_pose: [0.0, 0.83, 0.87, -0.04]
     ready_speed: 0.6       # rad/s (가장 많이 도는 관절 기준)
 
+    # ---- 중력 보정 ----
+    # 팔 무게 때문에 처지는 만큼(모터 처짐 + 프린트 링크·연결부 휨) 미리 올려서 보냄.
+    # 보내는 관절각 = 원하는 관절각 - gain * scale * 중력 토크[N*m] (URDF 무게로 계산, 관절마다 max 로 제한)
+    # URDF 무게는 Fusion 기본 재질 값이라 실제보다 약 6배 무거움 -> gain 은 실측으로 맞추므로 상관없음.
+    # 맞추는 법:
+    #   1) gain 0 으로 L1 + △ (준비 자세), 3~4 초 기다림 (I 게인이 모터 처짐을 없앨 때까지)
+    #   2) 수평계로 그리퍼 윗면이 아래로 몇 도 기울었는지 잼 (모델은 0도)
+    #   3) gain = 기울기[rad] / tilt factor  (tilt factor 는 텔레옵 로그 'ready pose: reached' 에 나옴, 약 33.4)
+    #      예: 5도 아래 -> 0.0873 / 33.4 = 0.0026
+    #   4) 다시 준비 자세에서 수평인지 확인. 위로 들리면 gain 을 줄이고, 아직 처지면 늘림
+    gravity_comp_gain: 0.0           # rad / (N*m). 0 = 끔
+    gravity_comp_scale: [0.0, 1.0, 1.0, 1.0]   # 관절별 배율 (관절1 = yaw 는 중력과 무관)
+    gravity_comp_max: 0.15           # rad, 관절마다 보정 상한 (약 8.6도)
+
     # ---- 작업 공간 제한 (arm_base_link 기준, m) ----
     # 넘어가는 이동은 무시하고 'workspace limit, hold' 경고를 냄.
     # RViz 에서 MarkerArray 디스플레이를 추가하고 토픽 /arm_joy_teleop/workspace 를 고르면 박스가 보임

@@ -21,6 +21,7 @@ from std_msgs.msg import String
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 from visualization_msgs.msg import Marker, MarkerArray
 
+from luco_arm_teleop.gravity import GravityModel
 from luco_arm_teleop.kinematics import ArmKinematics
 from luco_arm_teleop.workspace import Workspace
 
@@ -74,6 +75,12 @@ class JoyTeleop(Node):
         self.ready_button = p('ready_button', 3).value          # Y / △
         self.ready_pose = np.array(p('ready_pose', [0.0, 0.83, 0.87, -0.04]).value, dtype=float)
         self.ready_speed = p('ready_speed', 0.6).value
+        # 중력 보정: 모터에 보내는 각도 = 원하는 각도 - gain * scale * (중력 토크 [N*m], URDF 무게로 계산).
+        # 무게 때문에 처지는 만큼(모터 처짐 + 링크/연결부 휨) 미리 반대로 더 올려서 보냄.
+        # gain 0 = 끔. 맞추는 법은 joy_teleop.yaml 설명 참고
+        self.grav_gain = p('gravity_comp_gain', 0.0).value                 # rad / (N*m)
+        self.grav_scale = np.array(p('gravity_comp_scale', [0.0, 1.0, 1.0, 1.0]).value, dtype=float)
+        self.grav_max = p('gravity_comp_max', 0.15).value                  # rad, 관절마다 보정 상한
         # 작업 공간 제한 (arm_base_link 기준). 기본값은 workspace.py / joy_teleop.yaml 설명 참고
         self.workspace = Workspace(
             list(p('workspace_min', [-0.65, -0.65, -0.20]).value),
@@ -87,6 +94,8 @@ class JoyTeleop(Node):
             'keep_out_check_links', ['arm_link3', 'arm_link4', 'gripper_base_link']).value)
 
         self.kin = None
+        self.grav = None
+        self.q_sent = None         # 마지막으로 모터에 보낸 각도 (중력 보정 포함)
         self.q_meas = None
         self.q_ref = None          # 컨트롤러의 마지막 명령(기준) 위치
         self.q_ref_time = None
@@ -125,6 +134,41 @@ class JoyTeleop(Node):
         self.get_logger().info(
             f'arm chain {self.base_link} -> {self.tip_link}: {self.kin.joint_names}'
             + (f' (fixed at 0: {self.kin.frozen_joints})' if self.kin.frozen_joints else ''))
+        try:
+            self.grav = GravityModel(msg.data, self.base_link, self.kin.joint_names)
+        except ValueError as e:
+            self.grav = None
+            self.get_logger().error(f'gravity model setup failed, compensation OFF: {e}')
+        if self.grav is not None and self.grav_gain > 0.0:
+            self.get_logger().info(
+                f'gravity compensation ON: gain {self.grav_gain} rad/(N*m), '
+                f'scale {self.grav_scale.tolist()}, max {self.grav_max} rad')
+        else:
+            self.get_logger().info('gravity compensation OFF (gravity_comp_gain = 0)')
+
+    def tilt_factor(self, q):
+        """중력 보정 계수 맞추기용: 그리퍼가 아래로 기우는 각도 = gain * 이 값 [N*m] (gain 0 일 때).
+        (그리퍼 아래 기울기 = 관절2 처짐 - 관절3 처짐 - 관절4 처짐, 처짐 = gain * 토크)"""
+        t = self.grav_scale * self.grav.torque(q)
+        return float(t[1] - t[2] - t[3])
+
+    def grav_offset(self, q):
+        """중력 때문에 처지는 양 [rad] (관절별). 보낼 때는 이만큼 빼서(= 반대로 더 올려서) 보냄."""
+        if self.grav is None or self.grav_gain <= 0.0:
+            return np.zeros(len(q))
+        d = self.grav_gain * self.grav_scale * self.grav.torque(q)
+        return np.clip(d, -self.grav_max, self.grav_max)
+
+    def to_motor(self, q):
+        """원하는 관절각 -> 모터에 보낼 관절각 (중력 보정 포함)."""
+        return np.clip(q - self.grav_offset(q), self.kin.lower, self.kin.upper)
+
+    def from_motor(self, q_sent):
+        """모터에 보낸 관절각 -> 원하는 관절각 (to_motor 의 역, 몇 번 반복으로 충분)."""
+        q = q_sent.copy()
+        for _ in range(3):
+            q = q_sent + self.grav_offset(q)
+        return q
 
     def workspace_markers(self):
         arr = MarkerArray()
@@ -177,7 +221,8 @@ class JoyTeleop(Node):
             age = (self.get_clock().now() - self.q_ref_time).nanoseconds * 1e-9
             if age < 0.5 and np.max(np.abs(self.q_ref - q)) < 0.15:
                 q = self.q_ref.copy()
-        return np.clip(q, self.kin.lower, self.kin.upper)
+        # 기준값/측정값은 '모터 각도'(중력 보정 포함) -> 원하는 관절각으로 되돌림
+        return np.clip(self.from_motor(q), self.kin.lower, self.kin.upper)
 
     def on_joy(self, msg):
         self.joy = msg
@@ -264,7 +309,7 @@ class JoyTeleop(Node):
         w = self._axis(self.axis_pitch, self.axis_pitch_sign) * self.pitch_speed
         if not v.any() and w == 0.0:
             return
-        if float(np.max(np.abs(self.q_cmd - self.q_meas))) > self.max_lead:
+        if self.lead() > self.max_lead:
             # 실제 팔이 명령을 못 따라오는 중 -> 따라올 때까지 목표를 더 밀지 않음
             self.get_logger().warn('arm is lagging behind the command, wait', throttle_duration_sec=1.0)
             return
@@ -295,11 +340,16 @@ class JoyTeleop(Node):
         self.target, self.q_cmd = new_target, q
         self.send_joints(q, dt)
 
+    def lead(self):
+        """모터에 보내는 각도가 실제 측정 각도보다 얼마나 앞서 있는지 [rad]."""
+        return float(np.max(np.abs(self.to_motor(self.q_cmd) - self.q_meas)))
+
     def send_joints(self, q, dt):
         traj = JointTrajectory()
         traj.joint_names = self.kin.joint_names
         pt = JointTrajectoryPoint()
-        pt.positions = q.tolist()
+        self.q_sent = self.to_motor(q)
+        pt.positions = self.q_sent.tolist()
         pt.time_from_start = Duration(seconds=3.0 * dt).to_msg()
         traj.points = [pt]
         self.traj_pub.publish(traj)
@@ -330,7 +380,7 @@ class JoyTeleop(Node):
         self.get_logger().info(f'ready pose: moving to {np.round(self.ready_pose, 2).tolist()} rad')
 
     def step_ready(self, dt):
-        if float(np.max(np.abs(self.q_cmd - self.q_meas))) > self.max_lead:
+        if self.lead() > self.max_lead:
             return   # 실제 팔이 따라올 때까지 기다림
         step = self.ready_pose - self.q_cmd
         m = float(np.max(np.abs(step)))
@@ -341,7 +391,11 @@ class JoyTeleop(Node):
         self.send_joints(q, dt)
         if m <= s:
             self.ready_active = False
-            self.get_logger().info('ready pose: reached')
+            msg = 'ready pose: reached'
+            if self.grav is not None:
+                msg += (f' (gravity tilt factor {self.tilt_factor(self.ready_pose):.1f} N*m: '
+                        f'gravity_comp_gain = 아래로 기운 각도[rad] / 이 값)')
+            self.get_logger().info(msg)
 
 
 def main():
