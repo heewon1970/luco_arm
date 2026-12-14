@@ -95,6 +95,7 @@ ros2 launch luco_arm_teleop joy_teleop.launch.py
 | RT(R2) / LT(L2) | 올리기 / 내리기 (누른 만큼 속도) |
 | 오른쪽 스틱 위/아래 | 접근 각도 들기 / 숙이기 (끝 위치는 유지) |
 | A(✕) / B(○) | 그리퍼 닫기 / 열기 |
+| LB / L1 누른 채 Y(△) | 준비 자세로 이동 (L1 을 떼면 멈춤) |
 
 매핑과 속도는 `luco_arm_teleop/config/joy_teleop.yaml` 에서 바꾼다.
 

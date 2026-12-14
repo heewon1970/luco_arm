@@ -49,6 +49,12 @@ arm_joy_teleop:
     gripper_open_button: 1   # ○
     gripper_closed: -1.4   # rad (gripper_left_joint1)
     gripper_open: 0.0
+    # 준비 자세: L1 을 누른 채 △ 를 한 번 누르면 이 관절각 [rad] 으로 천천히 이동 (L1 을 떼면 멈춤)
+    # 기본값 = 그리퍼 수평, 팔 앞쪽 25 cm, 높이 35 cm (arm_base_link 기준). 접힌 자세에서 가는 길에 금지 영역 없음
+    # 가는 길이 금지 영역으로 들어가면 움직이지 않고 경고만 냄
+    ready_button: 3        # △
+    ready_pose: [0.0, 0.83, 0.87, -0.04]
+    ready_speed: 0.6       # rad/s (가장 많이 도는 관절 기준)
 
     # ---- 작업 공간 제한 (arm_base_link 기준, m) ----
     # 넘어가는 이동은 무시하고 'workspace limit, hold' 경고를 냄.

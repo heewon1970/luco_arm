@@ -5,6 +5,7 @@
 - 입력 -> 목표 (x, y, z, pitch) 를 조금씩 이동 -> 수치 IK -> /arm_controller/joint_trajectory
 - 목표가 작업 공간 밖이거나 관절 한계에 걸려 IK가 실패하면 그 방향으로는 더 가지 않음
 - 그리퍼: 버튼으로 열기/닫기 (/gripper_controller/gripper_cmd 액션)
+- 준비 자세: L1 을 누른 채 △ 를 한 번 누르면 ready_pose 로 천천히 이동 (L1 을 떼면 그 자리에서 멈춤)
 """
 import numpy as np
 import rclpy
@@ -65,6 +66,10 @@ class JoyTeleop(Node):
         self.gripper_open_button = p('gripper_open_button', 1).value    # B / ○
         self.gripper_closed = p('gripper_closed', -1.4).value
         self.gripper_open = p('gripper_open', 0.0).value
+        # 준비 자세: deadman(L1)을 누른 채 이 버튼을 누르면 ready_pose 로 이동 (관절 공간 직선, ready_speed rad/s)
+        self.ready_button = p('ready_button', 3).value          # Y / △
+        self.ready_pose = np.array(p('ready_pose', [0.0, 0.83, 0.87, -0.04]).value, dtype=float)
+        self.ready_speed = p('ready_speed', 0.6).value
         # 작업 공간 제한 (arm_base_link 기준). 기본값은 workspace.py / joy_teleop.yaml 설명 참고
         self.workspace = Workspace(
             list(p('workspace_min', [-0.65, -0.65, -0.20]).value),
@@ -84,6 +89,7 @@ class JoyTeleop(Node):
         self.joy = None
         self.prev_buttons = []
         self.deadman_prev = False
+        self.ready_active = False   # 준비 자세로 이동 중
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(String, '/robot_description', self.on_description, latched)
@@ -190,12 +196,14 @@ class JoyTeleop(Node):
             if self.deadman_prev:
                 self.get_logger().warn('/joy timeout, stop')
             self.deadman_prev = False
+            self.ready_active = False
             return
 
         if self._pressed(self.gripper_close_button):
             self.send_gripper(self.gripper_closed)
         if self._pressed(self.gripper_open_button):
             self.send_gripper(self.gripper_open)
+        ready_pressed = self._pressed(self.ready_button)
 
         deadman = self._button(self.deadman_button)
         if deadman and not self.deadman_prev:
@@ -208,9 +216,18 @@ class JoyTeleop(Node):
         self.deadman_prev = deadman
         self.prev_buttons = list(self.joy.buttons)
         if not deadman:
+            if self.ready_active:
+                self.get_logger().info('ready pose: stopped (L1 released)')
+            self.ready_active = False
             return
 
         dt = 1.0 / self.rate
+        if ready_pressed and not self.ready_active:
+            self.start_ready()
+        if self.ready_active:
+            self.step_ready(dt)
+            return
+
         v = np.array([
             self._axis(self.axis_x, self.axis_x_sign),
             self._axis(self.axis_y, self.axis_y_sign),
@@ -245,6 +262,9 @@ class JoyTeleop(Node):
             return
 
         self.target, self.q_cmd = new_target, q
+        self.send_joints(q, dt)
+
+    def send_joints(self, q, dt):
         traj = JointTrajectory()
         traj.joint_names = self.kin.joint_names
         pt = JointTrajectoryPoint()
@@ -258,6 +278,37 @@ class JoyTeleop(Node):
         tgt.header.stamp = self.get_clock().now().to_msg()
         tgt.point.x, tgt.point.y, tgt.point.z = (float(c) for c in self.target[:3])
         self.target_pub.publish(tgt)
+
+    def start_ready(self):
+        """준비 자세로 가는 관절 공간 직선 경로를 미리 검사하고, 괜찮으면 이동 시작."""
+        lo, hi = self.kin.lower, self.kin.upper
+        if np.any(self.ready_pose < lo) or np.any(self.ready_pose > hi):
+            self.get_logger().error(f'ready_pose {self.ready_pose.tolist()} is outside joint limits')
+            return
+        start = self.q_cmd.copy()
+        n = max(2, int(np.ceil(np.max(np.abs(self.ready_pose - start)) / 0.02)))
+        prev = self.violation(start)
+        for s in np.linspace(0.0, 1.0, n + 1)[1:]:
+            v = self.violation(start + (self.ready_pose - start) * s)
+            if not self.workspace.allows(prev, v):
+                self.get_logger().warn(
+                    'ready pose: path goes into a keep-out area, move the arm away first')
+                return
+            prev = v
+        self.ready_active = True
+        self.get_logger().info(f'ready pose: moving to {np.round(self.ready_pose, 2).tolist()} rad')
+
+    def step_ready(self, dt):
+        step = self.ready_pose - self.q_cmd
+        m = float(np.max(np.abs(step)))
+        s = self.ready_speed * dt
+        q = self.ready_pose.copy() if m <= s else self.q_cmd + step * (s / m)
+        self.q_cmd = q
+        self.target = self.kin.task(q)
+        self.send_joints(q, dt)
+        if m <= s:
+            self.ready_active = False
+            self.get_logger().info('ready pose: reached')
 
 
 def main():
