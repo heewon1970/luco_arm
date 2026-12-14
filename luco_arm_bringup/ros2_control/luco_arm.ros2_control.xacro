@@ -95,9 +95,7 @@
         <plugin>dynamixel_hardware_interface/DynamixelHardware</plugin>
         <param name="port_name">$(arg dxl_port_name)</param>
         <param name="baud_rate">$(arg dxl_baud_rate)</param>
-        <!-- 통신 실패가 이 시간(ms) 넘게 이어지면 하드웨어를 멈춤. 그 사이 모터는 마지막 목표 위치를 유지.
-             500 에서 짧은 끊김에 하드웨어가 꺼진 적이 있어 1000 으로 (2026-12-14) -->
-        <param name="error_timeout_ms">1000</param>
+        <param name="error_timeout_ms">500</param>
         <param name="dynamixel_model_folder">/param/dxl_model</param>
         <param name="number_of_joints">5</param>
         <param name="number_of_transmissions">6</param>
