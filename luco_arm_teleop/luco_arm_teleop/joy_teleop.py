@@ -1,12 +1,12 @@
 """조이스틱으로 팔 끝점(TCP)의 위치와 접근 각도를 직접 조종하는 노드.
 
 - deadman 버튼(L1)을 누르고 있는 동안만 움직임 (손을 떼면 그 자리에 멈춤)
-- 왼쪽 스틱: 앞/뒤, 좌/우 / R2, L2: 올리기, 내리기 / 오른쪽 스틱 위아래: 접근 각도
+- 방향키: 앞/뒤(x), 좌/우(y) / 왼쪽 스틱 위아래: 올리기/내리기(z) / 오른쪽 스틱 위아래: 접근 각도
 - 입력 -> 목표 (x, y, z, pitch) 를 조금씩 이동 -> 수치 IK -> /arm_controller/joint_trajectory
 - 목표가 작업 공간 밖이거나 관절 한계에 걸려 IK가 실패하면 그 방향으로는 더 가지 않음
-- 그리퍼: 버튼으로 열기/닫기 (/gripper_controller/gripper_cmd 액션)
-- 정해진 자세: L1 을 누른 채 △ = 준비 자세(ready_pose), □ = 위로 편 자세(straight_pose) 로 천천히 이동
-  (L1 을 떼면 그 자리에서 멈춤)
+- 그리퍼: L2 닫기, R2 열기 (/gripper_controller/gripper_cmd 액션)
+- 프리셋 자세: L1 을 누른 채 버튼 (기본 ○ = 초기 위치, △ = 파지 자세) -> 천천히 이동
+  (L1 을 떼면 그 자리에서 멈춤). preset_* 파라미터로 몇 개든 추가 가능
 """
 import numpy as np
 import rclpy
@@ -57,30 +57,36 @@ class JoyTeleop(Node):
         self.joy_timeout = p('joy_timeout', 0.5).value
         # 조이스틱 매핑 (기본값: joy 패키지 game_controller_node, Xbox / DualSense 배치)
         self.deadman_button = p('deadman_button', 9).value     # LB / L1
-        self.axis_x = p('axis_x', 1).value                      # 왼쪽 스틱 위/아래 -> 앞/뒤
-        self.axis_y = p('axis_y', 0).value                      # 왼쪽 스틱 좌/우 -> 좌/우
-        self.axis_x_sign = p('axis_x_sign', 1.0).value
-        self.axis_y_sign = p('axis_y_sign', 1.0).value
-        # 위/아래: 트리거를 누른 만큼 속도. game_controller_node 는 트리거를 놓으면 0 이고,
-        # 눌렀을 때 부호는 버전/패드마다 +1 또는 -1 이라 절댓값으로 읽음 (0~1)
-        self.axis_up = p('axis_up', 5).value                    # RT / R2 -> 올리기
-        self.axis_down = p('axis_down', 4).value                # LT / L2 -> 내리기
+        # 방향키 (game_controller_node 버튼 11~14): 누르고 있는 동안 dpad_speed 로 이동
+        self.dpad_up = p('dpad_up', 11).value
+        self.dpad_down = p('dpad_down', 12).value
+        self.dpad_left = p('dpad_left', 13).value
+        self.dpad_right = p('dpad_right', 14).value
+        self.dpad_speed = p('dpad_speed', 0.05).value           # m/s
+        self.dpad_x_sign = p('dpad_x_sign', -1.0).value         # 위 -> -x (팔이 뻗은 쪽, 카메라 쪽)
+        self.dpad_y_sign = p('dpad_y_sign', 1.0).value          # 오른쪽 -> +y
+        # 왼쪽 스틱 위/아래: 올리기/내리기 (스틱 위 = +1)
+        self.axis_z = p('axis_z', 1).value
+        self.axis_z_sign = p('axis_z_sign', 1.0).value
         # 접근 각도: 오른쪽 스틱 위/아래 (위로 밀면 그리퍼 들기, 아래로 당기면 숙이기)
         self.axis_pitch = p('axis_pitch', 3).value
         self.axis_pitch_sign = p('axis_pitch_sign', -1.0).value
-        self.gripper_close_button = p('gripper_close_button', 0).value  # A / ✕
-        self.gripper_open_button = p('gripper_open_button', 1).value    # B / ○
+        # 그리퍼: 트리거를 threshold 넘게 누르는 순간 한 번 명령 (트리거 값은 절댓값으로 읽음)
+        self.gripper_close_axis = p('gripper_close_axis', 4).value   # L2
+        self.gripper_open_axis = p('gripper_open_axis', 5).value     # R2
+        self.trigger_threshold = p('trigger_threshold', 0.5).value
         self.gripper_closed = p('gripper_closed', -1.4).value
         self.gripper_open = p('gripper_open', 0.0).value
-        # 준비 자세: deadman(L1)을 누른 채 이 버튼을 누르면 ready_pose 로 이동 (관절 공간 직선, ready_speed rad/s)
-        self.ready_button = p('ready_button', 3).value          # Y / △
-        self.ready_pose = np.array(p('ready_pose', [0.0, 0.83, 0.87, -0.04]).value, dtype=float)
-        self.ready_speed = p('ready_speed', 0.6).value   # 정해진 자세로 갈 때 속도 (△, □ 공통)
-        # 위로 편 자세: L1 을 누른 채 이 버튼. 관절3 모터 한계(135.5도) 때문에 완전한 일자는 안 되고
-        # 팔꿈치가 약 37도 굽은 채로, 굽은 만큼을 수직 양쪽에 반씩 나눔 (그리퍼는 아래팔과 일직선)
-        self.straight_button = p('straight_button', 2).value    # X / □
-        self.straight_pose = np.array(
-            p('straight_pose', [0.0, 1.243, 2.30, 0.068]).value, dtype=float)
+        # 프리셋 자세: L1 을 누른 채 preset_buttons[i] 를 누르면 preset_poses 의 i 번째(관절 4개)로 이동
+        self.preset_buttons = list(p('preset_buttons', [1, 3]).value)            # ○, △
+        self.preset_names = list(p('preset_names', ['home', 'grasp']).value)
+        flat = list(p('preset_poses', [0.0, 0.0, 0.0, 0.0,
+                                       0.0, 2.126, 1.257, -0.702]).value)
+        if len(flat) != 4 * len(self.preset_buttons) or len(self.preset_names) != len(self.preset_buttons):
+            raise ValueError('preset_buttons / preset_names / preset_poses(4 per preset) lengths do not match')
+        self.presets = [(b, n, np.array(flat[4 * k:4 * k + 4], dtype=float))
+                        for k, (b, n) in enumerate(zip(self.preset_buttons, self.preset_names))]
+        self.ready_speed = p('preset_speed', 0.6).value  # 프리셋 자세로 갈 때 속도 (rad/s, 가장 많이 도는 관절 기준)
         # 중력 보정: 모터에 보내는 각도 = 원하는 각도 - gain * scale * (중력 토크 [N*m], URDF 무게로 계산).
         # 무게 때문에 처지는 만큼(모터 처짐 + 링크/연결부 휨) 미리 반대로 더 올려서 보냄.
         # gain 0 = 끔. 맞추는 법은 joy_teleop.yaml 설명 참고
@@ -110,6 +116,7 @@ class JoyTeleop(Node):
         self.joy = None
         self.prev_buttons = []
         self.deadman_prev = False
+        self.trig_prev = {}         # 그리퍼 트리거가 눌려 있었는지 (누르는 순간만 명령)
         self.goto = None            # 정해진 자세로 이동 중이면 (이름, 관절각)
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -241,13 +248,13 @@ class JoyTeleop(Node):
         # 데드존 밖을 0~1로 다시 늘려서 부드럽게 시작
         return sign * np.sign(a) * (abs(a) - self.deadzone) / (1.0 - self.deadzone)
 
-    def _trigger(self, idx):
-        """트리거 -> 0(놓음) ~ 1(끝까지). 데드존 아래는 0. 놓았을 때 0 인 매핑(game_controller_node) 기준."""
+    def _trigger_pressed(self, idx):
+        """트리거를 threshold 넘게 누르는 순간 True (계속 누르고 있으면 한 번만)."""
         a = self.joy.axes[idx] if 0 <= idx < len(self.joy.axes) else 0.0
-        t = float(np.clip(abs(a), 0.0, 1.0))
-        if t < self.deadzone:
-            return 0.0
-        return (t - self.deadzone) / (1.0 - self.deadzone)
+        on = abs(a) > self.trigger_threshold
+        was = self.trig_prev.get(idx, False)
+        self.trig_prev[idx] = on
+        return on and not was
 
     def _button(self, idx):
         b = self.joy.buttons
@@ -277,15 +284,15 @@ class JoyTeleop(Node):
             self.goto = None
             return
 
-        if self._pressed(self.gripper_close_button):
+        if self._trigger_pressed(self.gripper_close_axis):
             self.send_gripper(self.gripper_closed)
-        if self._pressed(self.gripper_open_button):
+        if self._trigger_pressed(self.gripper_open_axis):
             self.send_gripper(self.gripper_open)
         pose_pressed = None
-        if self._pressed(self.ready_button):
-            pose_pressed = ('ready pose', self.ready_pose)
-        elif self._pressed(self.straight_button):
-            pose_pressed = ('straight pose', self.straight_pose)
+        for button, name, pose in self.presets:
+            if self._pressed(button):
+                pose_pressed = (name, pose)
+                break
 
         deadman = self._button(self.deadman_button)
         if deadman and not self.deadman_prev:
@@ -311,10 +318,10 @@ class JoyTeleop(Node):
             return
 
         v = np.array([
-            self._axis(self.axis_x, self.axis_x_sign),
-            self._axis(self.axis_y, self.axis_y_sign),
-            self._trigger(self.axis_up) - self._trigger(self.axis_down),
-        ]) * self.linear_speed
+            (self._button(self.dpad_up) - self._button(self.dpad_down)) * self.dpad_x_sign * self.dpad_speed,
+            (self._button(self.dpad_right) - self._button(self.dpad_left)) * self.dpad_y_sign * self.dpad_speed,
+            self._axis(self.axis_z, self.axis_z_sign) * self.linear_speed,
+        ])
         # pitch + = 아래로 숙임. 스틱 위(+1) * sign(-1) -> pitch 감소 -> 들기
         w = self._axis(self.axis_pitch, self.axis_pitch_sign) * self.pitch_speed
         if not v.any() and w == 0.0:
@@ -402,7 +409,7 @@ class JoyTeleop(Node):
         if m <= s:
             self.goto = None
             msg = f'{name}: reached'
-            if self.grav is not None and name == 'ready pose':
+            if self.grav is not None:
                 msg += (f' (gravity tilt factor {self.tilt_factor(pose):.1f} N*m: '
                         f'gravity_comp_gain = 아래로 기운 각도[rad] / 이 값)')
             self.get_logger().info(msg)

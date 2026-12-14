@@ -37,44 +37,53 @@ arm_joy_teleop:
     deadzone: 0.15
     joy_timeout: 0.5       # s, /joy 가 이 시간 동안 안 오면 멈춤
 
-    deadman_button: 9      # L1 누르고 있는 동안만 움직임
-    # 왼쪽 스틱: 위치 (앞뒤, 좌우)
-    axis_x: 1              # 앞/뒤 (arm_base_link +x)
-    axis_y: 0              # 좌/우 (+y)
-    axis_x_sign: -1.0      # 2026-12-04 실제 조종해 보니 반대라서 -1.0 (스틱 위 = arm_base_link -x)
-    axis_y_sign: -1.0      # 2026-12-04 반대라서 -1.0 (팔이 로봇 뒤쪽을 보고 있어서 앞뒤/좌우 둘 다 뒤집힘)
-    # 트리거: 위/아래 (누른 만큼 속도)
-    axis_up: 5             # R2 -> 올리기
-    axis_down: 4           # L2 -> 내리기 (트리거 값은 부호와 상관없이 절댓값으로 읽음)
+    deadman_button: 9      # L1 누르고 있는 동안만 움직임 (프리셋 이동도 L1 필요)
+
+    # 방향키: 앞/뒤(x), 좌/우(y). 누르고 있는 동안 dpad_speed 로 이동
+    # (방향은 예전 왼쪽 스틱과 같게: 위 = 팔이 뻗은 쪽(카메라 쪽, -x), 오른쪽 = +y)
+    dpad_up: 11
+    dpad_down: 12
+    dpad_left: 13
+    dpad_right: 14
+    dpad_speed: 0.05       # m/s
+    dpad_x_sign: -1.0      # 반대로 움직이면 1.0
+    dpad_y_sign: 1.0       # 반대로 움직이면 -1.0
+    # 왼쪽 스틱 위/아래: 올리기/내리기 (z, 누른 만큼 linear_speed 까지)
+    axis_z: 1
+    axis_z_sign: 1.0       # 스틱 위 = 올리기. 반대면 -1.0
     # 오른쪽 스틱 위/아래: 접근 각도 (끝 위치는 유지)
     axis_pitch: 3
     axis_pitch_sign: -1.0  # 위로 밀면 그리퍼 들기. 반대면 1.0
-    gripper_close_button: 0  # ✕
-    gripper_open_button: 1   # ○
+
+    # 그리퍼: L2 닫기, R2 열기 (트리거를 반 넘게 누르는 순간 한 번 명령, L1 필요 없음)
+    gripper_close_axis: 4  # L2
+    gripper_open_axis: 5   # R2
+    trigger_threshold: 0.5
     gripper_closed: -1.4   # rad (gripper_left_joint1)
     gripper_open: 0.0
-    # 준비 자세: L1 을 누른 채 △ 를 한 번 누르면 이 관절각 [rad] 으로 천천히 이동 (L1 을 떼면 멈춤)
-    # 기본값 = 그리퍼 수평, 팔 앞쪽 25 cm, 높이 35 cm (arm_base_link 기준). 접힌 자세에서 가는 길에 금지 영역 없음
+
+    # ---- 프리셋 자세 (L1 을 누른 채 버튼 -> 그 관절각 [rad] 으로 천천히 이동, L1 을 떼면 멈춤) ----
+    # 추가하려면 세 목록에 같은 순서로 하나씩 더 넣으면 됨 (preset_poses 는 프리셋마다 관절 4개).
+    # 남은 버튼: 0 ✕, 2 □, 10 R1 (4 Create, 6 Options, 7/8 스틱 누르기도 가능)
     # 가는 길이 금지 영역으로 들어가면 움직이지 않고 경고만 냄
-    ready_button: 3        # △
-    ready_pose: [0.0, 0.83, 0.87, -0.04]
-    ready_speed: 0.6       # rad/s (가장 많이 도는 관절 기준, △ □ 공통)
-    # 위로 편 자세: L1 을 누른 채 □. 관절3 모터 한계(135.5도) 때문에 완전한 일자(약 169도)는 안 돼서
-    # 관절3 을 2.30 rad 까지 펴고, 팔꿈치가 굽은 약 37도를 수직 양쪽에 반씩 나눔 (그리퍼는 아래팔과 일직선).
-    # 그리퍼 끝 높이 약 69 cm. 접힌 자세·준비 자세에서 가는 길에 금지 영역 없음
-    straight_button: 2     # □
-    straight_pose: [0.0, 1.243, 2.30, 0.068]
+    preset_buttons: [1, 3]            # ○, △
+    preset_names: [home, grasp]
+    preset_poses: [
+      0.0, 0.0, 0.0, 0.0,             # ○ home: 초기 위치 (모든 관절 0 = 접힌 자세)
+      0.0, 2.126, 1.257, -0.702,      # △ grasp: 그리퍼가 바로 아래를 봄, 팔 앞 32 cm, 바닥에서 약 25 cm 위
+    ]
+    preset_speed: 0.6      # rad/s (가장 많이 도는 관절 기준)
 
     # ---- 중력 보정 ----
     # 팔 무게 때문에 처지는 만큼(모터 처짐 + 프린트 링크·연결부 휨) 미리 올려서 보냄.
     # 보내는 관절각 = 원하는 관절각 - gain * scale * 중력 토크[N*m] (URDF 무게로 계산, 관절마다 max 로 제한)
     # URDF 무게는 Fusion 기본 재질 값이라 실제보다 약 6배 무거움 -> gain 은 실측으로 맞추므로 상관없음.
     # 맞추는 법:
-    #   1) gain 0 으로 L1 + △ (준비 자세), 3~4 초 기다림 (I 게인이 모터 처짐을 없앨 때까지)
-    #   2) 수평계로 그리퍼 윗면이 아래로 몇 도 기울었는지 잼 (모델은 0도)
-    #   3) gain = 기울기[rad] / tilt factor  (tilt factor 는 텔레옵 로그 'ready pose: reached' 에 나옴, 약 33.4)
+    #   1) gain 0 으로 L1 + 프리셋 버튼 (예: △ 파지 자세), 3~4 초 기다림 (I 게인이 모터 처짐을 없앨 때까지)
+    #   2) 수평계로 그리퍼가 모델보다 아래로 몇 도 기울었는지 잼
+    #   3) gain = 기울기[rad] / tilt factor  (tilt factor 는 텔레옵 로그 '<프리셋>: reached' 에 나옴)
     #      예: 5도 아래 -> 0.0873 / 33.4 = 0.0026
-    #   4) 다시 준비 자세에서 수평인지 확인. 위로 들리면 gain 을 줄이고, 아직 처지면 늘림
+    #   4) 같은 자세에서 다시 확인. 위로 들리면 gain 을 줄이고, 아직 처지면 늘림
     gravity_comp_gain: 0.0           # rad / (N*m). 0 = 끔
     gravity_comp_scale: [0.0, 1.0, 1.0, 1.0]   # 관절별 배율 (관절1 = yaw 는 중력과 무관)
     gravity_comp_max: 0.15           # rad, 관절마다 보정 상한 (약 8.6도)
