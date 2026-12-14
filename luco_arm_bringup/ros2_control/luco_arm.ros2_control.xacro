@@ -23,7 +23,7 @@
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
   <xacro:arg name="use_mock_arm" default="false"/>
-  <xacro:arg name="dxl_port_name" default="/dev/ttyUSB0"/>
+  <xacro:arg name="dxl_port_name" default="/dev/serial/by-id/usb-FTDI_USB__-__Serial_Converter_FT2N06S5-if00-port0"/>
   <xacro:arg name="dxl_baud_rate" default="1000000"/>
 
   <!-- 팔 관절 공통 모터 설정. Operating Mode 3 = Position Control (모터의 Min/Max Position Limit 적용) -->

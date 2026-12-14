@@ -74,8 +74,12 @@ ros2 launch luco_arm_bringup arm_bringup.launch.py use_mock_arm:=true
 실제 다이나믹셀:
 
 ```bash
-ros2 launch luco_arm_bringup arm_bringup.launch.py port:=/dev/ttyUSB0
+ros2 launch luco_arm_bringup arm_bringup.launch.py
 ```
+
+포트 기본값은 U2D2 고정 경로 `/dev/serial/by-id/usb-FTDI_USB__-__Serial_Converter_FT2N06S5-if00-port0` 이다
+(`/dev/ttyUSB*` 번호는 IMU 등과 순서가 바뀔 수 있음). 이 U2D2 에는 팀 카메라 팬 모터(ID 0)도 같이 달려 있어서,
+`lucoCV` 의 `pan_state_node` 와 동시에 쓸 수 없다.
 
 게임패드 텔레옵 (bringup 을 먼저 띄운 뒤):
 

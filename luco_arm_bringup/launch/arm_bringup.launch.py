@@ -1,7 +1,7 @@
 """Luco 매니퓰레이터(팔 4축 + 그리퍼) bringup.
 
 모터 없이 테스트:  ros2 launch luco_arm_bringup arm_bringup.launch.py use_mock_arm:=true
-실제 다이나믹셀:   ros2 launch luco_arm_bringup arm_bringup.launch.py port:=/dev/ttyUSB0
+실제 다이나믹셀:   ros2 launch luco_arm_bringup arm_bringup.launch.py   (port 기본값 = U2D2 by-id 경로)
 """
 import os
 
@@ -108,7 +108,7 @@ def generate_launch_description():
             'use_mock_arm', default_value='false',
             description='true: 다이나믹셀 없이 가짜 하드웨어(mock)로 팔/그리퍼 실행'),
         DeclareLaunchArgument(
-            'port', default_value='/dev/ttyUSB0',
+            'port', default_value='/dev/serial/by-id/usb-FTDI_USB__-__Serial_Converter_FT2N06S5-if00-port0',
             description='U2D2 시리얼 포트'),
         DeclareLaunchArgument(
             'rviz', default_value='true',
