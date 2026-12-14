@@ -1,12 +1,12 @@
 """조이스틱으로 팔 끝점(TCP)의 위치와 접근 각도를 직접 조종하는 노드.
 
-- deadman 버튼(L1)을 누르고 있는 동안만 움직임 (손을 떼면 그 자리에 멈춤)
+- 기본은 누르는 버튼 없이 바로 조종 (use_deadman: true 면 L1 을 누르고 있는 동안만 움직임)
 - 방향키: 앞/뒤(x), 좌/우(y) / 왼쪽 스틱 위아래: 올리기/내리기(z) / 오른쪽 스틱 위아래: 접근 각도
 - 입력 -> 목표 (x, y, z, pitch) 를 조금씩 이동 -> 수치 IK -> /arm_controller/joint_trajectory
 - 목표가 작업 공간 밖이거나 관절 한계에 걸려 IK가 실패하면 그 방향으로는 더 가지 않음
 - 그리퍼: L2 닫기, R2 열기 (/gripper_controller/gripper_cmd 액션)
-- 프리셋 자세: L1 을 누른 채 버튼 (기본 ○ = 초기 위치, △ = 파지 자세) -> 천천히 이동
-  (L1 을 떼면 그 자리에서 멈춤). preset_* 파라미터로 몇 개든 추가 가능
+- 프리셋 자세: 버튼 (기본 ○ = 초기 위치, △ = 파지 자세) -> 천천히 이동
+  (방향키/스틱을 움직이면 그 자리에서 멈추고 직접 조종). preset_* 파라미터로 몇 개든 추가 가능
 """
 import numpy as np
 import rclpy
@@ -56,6 +56,8 @@ class JoyTeleop(Node):
         # 이 시간 동안 /joy 가 안 오면 멈춤 (조이스틱 연결이 끊겨도 계속 움직이지 않게)
         self.joy_timeout = p('joy_timeout', 0.5).value
         # 조이스틱 매핑 (기본값: joy 패키지 game_controller_node, Xbox / DualSense 배치)
+        # use_deadman true 면 deadman 버튼을 누르고 있는 동안만 움직임 (떼면 정지, 프리셋 이동도 멈춤)
+        self.use_deadman = p('use_deadman', False).value
         self.deadman_button = p('deadman_button', 9).value     # LB / L1
         # 방향키 (game_controller_node 버튼 11~14): 누르고 있는 동안 dpad_speed 로 이동
         self.dpad_up = p('dpad_up', 11).value
@@ -294,29 +296,6 @@ class JoyTeleop(Node):
                 pose_pressed = (name, pose)
                 break
 
-        deadman = self._button(self.deadman_button)
-        if deadman and not self.deadman_prev:
-            # 누르는 순간 현재 자세에서 시작 (다른 명령으로 팔이 움직였어도 튀지 않게)
-            self.q_cmd = self.start_q()
-            self.target = self.kin.task(self.q_cmd)
-            x, y, z, ph = self.target
-            self.get_logger().info(
-                f'teleop start: tcp=({x:.3f}, {y:.3f}, {z:.3f}) m, pitch={np.degrees(ph):.1f} deg')
-        self.deadman_prev = deadman
-        self.prev_buttons = list(self.joy.buttons)
-        if not deadman:
-            if self.goto is not None:
-                self.get_logger().info(f'{self.goto[0]}: stopped (L1 released)')
-            self.goto = None
-            return
-
-        dt = 1.0 / self.rate
-        if pose_pressed is not None:
-            self.start_goto(*pose_pressed)   # 이동 중에 다른 자세 버튼을 누르면 그쪽으로 바꿈
-        if self.goto is not None:
-            self.step_goto(dt)
-            return
-
         v = np.array([
             (self._button(self.dpad_up) - self._button(self.dpad_down)) * self.dpad_x_sign * self.dpad_speed,
             (self._button(self.dpad_right) - self._button(self.dpad_left)) * self.dpad_y_sign * self.dpad_speed,
@@ -324,7 +303,39 @@ class JoyTeleop(Node):
         ])
         # pitch + = 아래로 숙임. 스틱 위(+1) * sign(-1) -> pitch 감소 -> 들기
         w = self._axis(self.axis_pitch, self.axis_pitch_sign) * self.pitch_speed
-        if not v.any() and w == 0.0:
+        moving = bool(v.any()) or w != 0.0
+
+        if self.use_deadman:
+            active = self._button(self.deadman_button)
+        else:
+            # deadman 없음: 조작 입력이 있거나 프리셋 이동 중이면 활성
+            active = moving or pose_pressed is not None or self.goto is not None
+        if active and not self.deadman_prev:
+            # 활성화되는 순간 현재 자세에서 시작 (다른 명령으로 팔이 움직였어도 튀지 않게)
+            self.q_cmd = self.start_q()
+            self.target = self.kin.task(self.q_cmd)
+            x, y, z, ph = self.target
+            self.get_logger().info(
+                f'teleop start: tcp=({x:.3f}, {y:.3f}, {z:.3f}) m, pitch={np.degrees(ph):.1f} deg')
+        self.deadman_prev = active
+        self.prev_buttons = list(self.joy.buttons)
+        if not active:
+            if self.goto is not None:
+                self.get_logger().info(f'{self.goto[0]}: stopped (deadman released)')
+            self.goto = None
+            return
+
+        dt = 1.0 / self.rate
+        if pose_pressed is not None:
+            self.start_goto(*pose_pressed)   # 이동 중에 다른 자세 버튼을 누르면 그쪽으로 바꿈
+        elif moving and self.goto is not None:
+            # 프리셋 이동 중에 방향키/스틱을 움직이면 프리셋을 멈추고 직접 조종으로 넘어감
+            self.get_logger().info(f'{self.goto[0]}: stopped (manual input)')
+            self.goto = None
+        if self.goto is not None:
+            self.step_goto(dt)
+            return
+        if not moving:
             return
         if self.lead() > self.max_lead:
             # 실제 팔이 명령을 못 따라오는 중 -> 따라올 때까지 목표를 더 밀지 않음
