@@ -61,6 +61,11 @@
       <param name="Return Delay Time">0</param>
       <param name="Profile Velocity">50</param>
       <param name="Profile Acceleration">25</param>
+      <!-- Current Limit(EEPROM)을 먼저 맞춤 (드라이버가 *Limit 항목을 Goal Current 보다 먼저 씀).
+           ID 6 은 예전에 200 으로 낮춰져 있어서 Goal Current 300 이 "exceeds the limit value" 로
+           거부되고 팔 초기화 전체가 실패했음. 1941 = MX-64 2.0 기본값.
+           실제 쥐는 힘 상한은 아래 Goal Current 가 정함 -->
+      <param name="Current Limit">1941</param>
       <param name="Goal Current">300</param>
     </gpio>
   </xacro:macro>
