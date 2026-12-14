@@ -5,7 +5,8 @@
 - 입력 -> 목표 (x, y, z, pitch) 를 조금씩 이동 -> 수치 IK -> /arm_controller/joint_trajectory
 - 목표가 작업 공간 밖이거나 관절 한계에 걸려 IK가 실패하면 그 방향으로는 더 가지 않음
 - 그리퍼: 버튼으로 열기/닫기 (/gripper_controller/gripper_cmd 액션)
-- 준비 자세: L1 을 누른 채 △ 를 한 번 누르면 ready_pose 로 천천히 이동 (L1 을 떼면 그 자리에서 멈춤)
+- 정해진 자세: L1 을 누른 채 △ = 준비 자세(ready_pose), □ = 위로 편 자세(straight_pose) 로 천천히 이동
+  (L1 을 떼면 그 자리에서 멈춤)
 """
 import numpy as np
 import rclpy
@@ -74,7 +75,12 @@ class JoyTeleop(Node):
         # 준비 자세: deadman(L1)을 누른 채 이 버튼을 누르면 ready_pose 로 이동 (관절 공간 직선, ready_speed rad/s)
         self.ready_button = p('ready_button', 3).value          # Y / △
         self.ready_pose = np.array(p('ready_pose', [0.0, 0.83, 0.87, -0.04]).value, dtype=float)
-        self.ready_speed = p('ready_speed', 0.6).value
+        self.ready_speed = p('ready_speed', 0.6).value   # 정해진 자세로 갈 때 속도 (△, □ 공통)
+        # 위로 편 자세: L1 을 누른 채 이 버튼. 관절3 모터 한계(135.5도) 때문에 완전한 일자는 안 되고
+        # 팔꿈치가 약 37도 굽은 채로, 굽은 만큼을 수직 양쪽에 반씩 나눔 (그리퍼는 아래팔과 일직선)
+        self.straight_button = p('straight_button', 2).value    # X / □
+        self.straight_pose = np.array(
+            p('straight_pose', [0.0, 1.243, 2.30, 0.068]).value, dtype=float)
         # 중력 보정: 모터에 보내는 각도 = 원하는 각도 - gain * scale * (중력 토크 [N*m], URDF 무게로 계산).
         # 무게 때문에 처지는 만큼(모터 처짐 + 링크/연결부 휨) 미리 반대로 더 올려서 보냄.
         # gain 0 = 끔. 맞추는 법은 joy_teleop.yaml 설명 참고
@@ -104,7 +110,7 @@ class JoyTeleop(Node):
         self.joy = None
         self.prev_buttons = []
         self.deadman_prev = False
-        self.ready_active = False   # 준비 자세로 이동 중
+        self.goto = None            # 정해진 자세로 이동 중이면 (이름, 관절각)
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(String, '/robot_description', self.on_description, latched)
@@ -268,14 +274,18 @@ class JoyTeleop(Node):
             if self.deadman_prev:
                 self.get_logger().warn('/joy timeout, stop')
             self.deadman_prev = False
-            self.ready_active = False
+            self.goto = None
             return
 
         if self._pressed(self.gripper_close_button):
             self.send_gripper(self.gripper_closed)
         if self._pressed(self.gripper_open_button):
             self.send_gripper(self.gripper_open)
-        ready_pressed = self._pressed(self.ready_button)
+        pose_pressed = None
+        if self._pressed(self.ready_button):
+            pose_pressed = ('ready pose', self.ready_pose)
+        elif self._pressed(self.straight_button):
+            pose_pressed = ('straight pose', self.straight_pose)
 
         deadman = self._button(self.deadman_button)
         if deadman and not self.deadman_prev:
@@ -288,16 +298,16 @@ class JoyTeleop(Node):
         self.deadman_prev = deadman
         self.prev_buttons = list(self.joy.buttons)
         if not deadman:
-            if self.ready_active:
-                self.get_logger().info('ready pose: stopped (L1 released)')
-            self.ready_active = False
+            if self.goto is not None:
+                self.get_logger().info(f'{self.goto[0]}: stopped (L1 released)')
+            self.goto = None
             return
 
         dt = 1.0 / self.rate
-        if ready_pressed and not self.ready_active:
-            self.start_ready()
-        if self.ready_active:
-            self.step_ready(dt)
+        if pose_pressed is not None:
+            self.start_goto(*pose_pressed)   # 이동 중에 다른 자세 버튼을 누르면 그쪽으로 바꿈
+        if self.goto is not None:
+            self.step_goto(dt)
             return
 
         v = np.array([
@@ -360,40 +370,40 @@ class JoyTeleop(Node):
         tgt.point.x, tgt.point.y, tgt.point.z = (float(c) for c in self.target[:3])
         self.target_pub.publish(tgt)
 
-    def start_ready(self):
-        """준비 자세로 가는 관절 공간 직선 경로를 미리 검사하고, 괜찮으면 이동 시작."""
+    def start_goto(self, name, pose):
+        """정해진 자세로 가는 관절 공간 직선 경로를 미리 검사하고, 괜찮으면 이동 시작."""
         lo, hi = self.kin.lower, self.kin.upper
-        if np.any(self.ready_pose < lo) or np.any(self.ready_pose > hi):
-            self.get_logger().error(f'ready_pose {self.ready_pose.tolist()} is outside joint limits')
+        if np.any(pose < lo) or np.any(pose > hi):
+            self.get_logger().error(f'{name} {pose.tolist()} is outside joint limits {lo} ~ {hi}')
             return
         start = self.q_cmd.copy()
-        n = max(2, int(np.ceil(np.max(np.abs(self.ready_pose - start)) / 0.02)))
+        n = max(2, int(np.ceil(np.max(np.abs(pose - start)) / 0.02)))
         prev = self.violation(start)
         for s in np.linspace(0.0, 1.0, n + 1)[1:]:
-            v = self.violation(start + (self.ready_pose - start) * s)
+            v = self.violation(start + (pose - start) * s)
             if not self.workspace.allows(prev, v):
-                self.get_logger().warn(
-                    'ready pose: path goes into a keep-out area, move the arm away first')
+                self.get_logger().warn(f'{name}: path goes into a keep-out area, move the arm away first')
                 return
             prev = v
-        self.ready_active = True
-        self.get_logger().info(f'ready pose: moving to {np.round(self.ready_pose, 2).tolist()} rad')
+        self.goto = (name, pose.copy())
+        self.get_logger().info(f'{name}: moving to {np.round(pose, 2).tolist()} rad')
 
-    def step_ready(self, dt):
+    def step_goto(self, dt):
         if self.lead() > self.max_lead:
             return   # 실제 팔이 따라올 때까지 기다림
-        step = self.ready_pose - self.q_cmd
+        name, pose = self.goto
+        step = pose - self.q_cmd
         m = float(np.max(np.abs(step)))
         s = self.ready_speed * dt
-        q = self.ready_pose.copy() if m <= s else self.q_cmd + step * (s / m)
+        q = pose.copy() if m <= s else self.q_cmd + step * (s / m)
         self.q_cmd = q
         self.target = self.kin.task(q)
         self.send_joints(q, dt)
         if m <= s:
-            self.ready_active = False
-            msg = 'ready pose: reached'
-            if self.grav is not None:
-                msg += (f' (gravity tilt factor {self.tilt_factor(self.ready_pose):.1f} N*m: '
+            self.goto = None
+            msg = f'{name}: reached'
+            if self.grav is not None and name == 'ready pose':
+                msg += (f' (gravity tilt factor {self.tilt_factor(pose):.1f} N*m: '
                         f'gravity_comp_gain = 아래로 기운 각도[rad] / 이 값)')
             self.get_logger().info(msg)
 

@@ -103,6 +103,7 @@ ros2 launch luco_arm_teleop joy_teleop.launch.py
 | 오른쪽 스틱 위/아래 | 접근 각도 들기 / 숙이기 (끝 위치는 유지) |
 | A(✕) / B(○) | 그리퍼 닫기 / 열기 |
 | LB / L1 누른 채 Y(△) | 준비 자세로 이동 (L1 을 떼면 멈춤) |
+| LB / L1 누른 채 X(□) | 팔을 위로 편 자세로 이동 (관절3 한계 때문에 팔꿈치 약 37도 굽음, L1 을 떼면 멈춤) |
 
 매핑과 속도는 `luco_arm_teleop/config/joy_teleop.yaml` 에서 바꾼다.
 
