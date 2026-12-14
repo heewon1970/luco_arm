@@ -34,6 +34,9 @@ Luco 매니퓰레이터(팔 4축 + 그리퍼, 다이나믹셀) ROS 2 Jazzy 패�
 - U2D2, 1 Mbps, Protocol 2.0
 - 그리퍼는 ros2_control 에서 관절 1개(`gripper_left_joint1`)이고, transmission 행렬로 모터 2개(ID 5: +, ID 6: −)에 나눠 보냄
 - 0 rad = 모터 값 2048. 조립 후 Homing Offset 으로 URDF 0 rad 자세가 2048 이 되게 맞출 것
+- 모터 Position Limit (2026-12-14 영점 재설정 후, `luco_arm.ros2_control.xacro` 에서 시작할 때마다 씀):
+  ID 1 = 0~4095 (±180도), ID 2 = 2048~4095 (0~180도), ID 3 = 2048~3590 (0~135.5도), ID 4 = 1024~3072 (±90도).
+  Wizard 로 한계를 바꾸면 xacro 의 `min_pos` / `max_pos` 와 `joy_teleop.yaml` 의 `joint_lower/upper` 도 같이 바꿀 것
 
 ## 설치
 

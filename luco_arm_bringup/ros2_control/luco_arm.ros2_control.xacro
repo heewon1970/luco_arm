@@ -30,7 +30,11 @@
   <!-- i_gain: 모터 Position I Gain (KI = 값 / 65536, MX 2.0 기본값 0).
        무게를 드는 관절(2, 3, 4)은 위치 제어만으로는 중력 때문에 목표보다 2~4도 처져서(2026-12-14 실측),
        I 게인으로 남은 오차를 천천히 없앰. 떨리거나 목표를 넘었다 돌아오면 값을 줄일 것 -->
-  <xacro:macro name="luco_arm_dxl" params="name id i_gain:=0">
+  <!-- min_pos / max_pos: 모터 Min/Max Position Limit (raw, 0 rad = 2048, 1 = 0.088도).
+       Position 모드에서 모터가 이 범위 밖으로는 안 감 (하드웨어 안전장치).
+       2026-12-14 영점을 다시 맞추면서 Wizard 로 정한 값과 같게 둠. 여기 값이 시작할 때마다 모터에 써짐.
+       텔레옵 joy_teleop.yaml 의 joint_lower/upper 는 이 범위보다 조금 안쪽이어야 함 -->
+  <xacro:macro name="luco_arm_dxl" params="name id min_pos max_pos i_gain:=0">
     <gpio name="${name}">
       <param name="type">dxl</param>
       <param name="ID">${id}</param>
@@ -39,10 +43,8 @@
       <state_interface name="Present Velocity"/>
       <state_interface name="Present Current"/>
       <param name="Operating Mode">3</param>
-      <!-- 예전에 남아 있던 위치 한계(예: 2048~4095)를 지우고 한 바퀴 전체를 허용.
-           실제 관절 범위는 URDF <limit> 으로 소프트웨어에서 막음 -->
-      <param name="Min Position Limit">0</param>
-      <param name="Max Position Limit">4095</param>
+      <param name="Min Position Limit">${min_pos}</param>
+      <param name="Max Position Limit">${max_pos}</param>
       <param name="Return Delay Time">0</param>
       <!-- 처음엔 느리게: Profile Velocity 단위 0.229 rpm (50 = 약 11 rpm) -->
       <param name="Profile Velocity">50</param>
@@ -133,10 +135,11 @@
 
     <!-- 모터 순서 = 행렬의 모터 순서 (mock 에서는 모터가 없으므로 넣지 않음) -->
     <xacro:unless value="$(arg use_mock_arm)">
-      <xacro:luco_arm_dxl name="dxl1" id="1"/>
-      <xacro:luco_arm_dxl name="dxl2" id="2" i_gain="300"/>
-      <xacro:luco_arm_dxl name="dxl3" id="3" i_gain="300"/>
-      <xacro:luco_arm_dxl name="dxl4" id="4" i_gain="300"/>
+      <!-- 범위: 1 = 한 바퀴(±180도), 2 = 0~180도, 3 = 0~135.5도, 4 = ±90도 -->
+      <xacro:luco_arm_dxl name="dxl1" id="1" min_pos="0" max_pos="4095"/>
+      <xacro:luco_arm_dxl name="dxl2" id="2" min_pos="2048" max_pos="4095" i_gain="300"/>
+      <xacro:luco_arm_dxl name="dxl3" id="3" min_pos="2048" max_pos="3590" i_gain="300"/>
+      <xacro:luco_arm_dxl name="dxl4" id="4" min_pos="1024" max_pos="3072" i_gain="300"/>
       <xacro:luco_gripper_dxl name="dxl5" id="5"/>
       <xacro:luco_gripper_dxl name="dxl6" id="6"/>
     </xacro:unless>

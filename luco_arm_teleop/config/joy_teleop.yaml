@@ -20,8 +20,10 @@ arm_joy_teleop:
     # 3.10 = 모터 값 4069 (Position Control 범위 0~4095 안쪽, 0 rad = 2048)
     # (새 CAD 에는 arm_joint5 가 없고 그리퍼 베이스가 arm_link4 에 고정됨)
     arm_joints: [arm_joint1, arm_joint2, arm_joint3, arm_joint4]
-    joint_lower: [-3.10, 0.0, 0.0, -1.5708]
-    joint_upper: [3.10, 3.10, 3.10, 1.5708]
+    # 2026-12-14 모터 Position Limit 기준 (영점 재설정): 2 = 0~180도, 3 = 0~135.5도(2.365 rad), 4 = ±90도.
+    # 모터 한계에 딱 붙지 않게 약간 안쪽으로
+    joint_lower: [-3.10, 0.0, 0.0, -1.55]
+    joint_upper: [3.10, 3.10, 2.33, 1.55]
 
     rate: 30.0
     linear_speed: 0.08     # m/s

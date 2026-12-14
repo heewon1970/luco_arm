@@ -39,8 +39,8 @@ class JoyTeleop(Node):
         # arm_joint3 0~180도)는 모터 Position Control 범위(0~4095 = -pi~pi 근처)와 달라서 여기서 따로 정함.
         # 체인 위에 다른 회전 관절이 있으면 0 rad 고정으로 계산 (새 CAD 에는 없음)
         self.arm_joints = list(p('arm_joints', ['arm_joint1', 'arm_joint2', 'arm_joint3', 'arm_joint4']).value)
-        self.joint_lower = list(p('joint_lower', [-3.10, 0.0, 0.0, -1.5708]).value)
-        self.joint_upper = list(p('joint_upper', [3.10, 3.10, 3.10, 1.5708]).value)
+        self.joint_lower = list(p('joint_lower', [-3.10, 0.0, 0.0, -1.55]).value)
+        self.joint_upper = list(p('joint_upper', [3.10, 3.10, 2.33, 1.55]).value)
         # 속도와 주기
         self.rate = p('rate', 30.0).value
         self.linear_speed = p('linear_speed', 0.08).value      # m/s (스틱 끝까지)
