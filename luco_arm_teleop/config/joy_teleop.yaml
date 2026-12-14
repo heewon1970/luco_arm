@@ -58,9 +58,9 @@ arm_joy_teleop:
     axis_pitch: 3
     axis_pitch_sign: -1.0  # 위로 밀면 그리퍼 들기. 반대면 1.0
 
-    # 그리퍼: L2 닫기, R2 열기 (트리거를 반 넘게 누르는 순간 한 번 명령, L1 필요 없음)
-    gripper_close_axis: 4  # L2
-    gripper_open_axis: 5   # R2
+    # 그리퍼: R2 닫기, L2 열기 (트리거를 반 넘게 누르는 순간 한 번 명령)
+    gripper_close_axis: 5  # R2
+    gripper_open_axis: 4   # L2
     trigger_threshold: 0.5
     gripper_closed: -1.4   # rad (gripper_left_joint1)
     gripper_open: 0.0

@@ -4,7 +4,7 @@
 - 방향키: 앞/뒤(x), 좌/우(y) / 왼쪽 스틱 위아래: 올리기/내리기(z) / 오른쪽 스틱 위아래: 접근 각도
 - 입력 -> 목표 (x, y, z, pitch) 를 조금씩 이동 -> 수치 IK -> /arm_controller/joint_trajectory
 - 목표가 작업 공간 밖이거나 관절 한계에 걸려 IK가 실패하면 그 방향으로는 더 가지 않음
-- 그리퍼: L2 닫기, R2 열기 (/gripper_controller/gripper_cmd 액션)
+- 그리퍼: R2 닫기, L2 열기 (/gripper_controller/gripper_cmd 액션)
 - 프리셋 자세: 버튼 (기본 ○ = 초기 위치, △ = 파지 자세) -> 천천히 이동
   (방향키/스틱을 움직이면 그 자리에서 멈추고 직접 조종). preset_* 파라미터로 몇 개든 추가 가능
 """
@@ -74,8 +74,8 @@ class JoyTeleop(Node):
         self.axis_pitch = p('axis_pitch', 3).value
         self.axis_pitch_sign = p('axis_pitch_sign', -1.0).value
         # 그리퍼: 트리거를 threshold 넘게 누르는 순간 한 번 명령 (트리거 값은 절댓값으로 읽음)
-        self.gripper_close_axis = p('gripper_close_axis', 4).value   # L2
-        self.gripper_open_axis = p('gripper_open_axis', 5).value     # R2
+        self.gripper_close_axis = p('gripper_close_axis', 5).value   # R2
+        self.gripper_open_axis = p('gripper_open_axis', 4).value     # L2
         self.trigger_threshold = p('trigger_threshold', 0.5).value
         self.gripper_closed = p('gripper_closed', -1.4).value
         self.gripper_open = p('gripper_open', 0.0).value
