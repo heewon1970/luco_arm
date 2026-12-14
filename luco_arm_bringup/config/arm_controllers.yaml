@@ -1,6 +1,8 @@
 controller_manager:
   ros__parameters:
-    update_rate: 100  # Hz
+    # 50 Hz: 100 Hz 에서는 모터 6개 읽기에 최대 13 ms 가 걸려 주기(10 ms)를 넘기고 통신 실패가 이어진 적이 있음
+    # (2026-12-14). 텔레옵 명령은 30 Hz 라 조종감 차이는 거의 없음
+    update_rate: 50  # Hz
 
     joint_state_broadcaster:
       type: joint_state_broadcaster/JointStateBroadcaster
