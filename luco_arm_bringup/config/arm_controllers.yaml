@@ -1,6 +1,7 @@
 controller_manager:
   ros__parameters:
-    update_rate: 100  # Hz
+    # 50 Hz: 100 Hz 에서는 모터 6개 읽기가 10 ms 주기를 넘겨 통신 실패가 이어짐 (2026-12-15 실물 bag 으로 확인)
+    update_rate: 50  # Hz
 
     joint_state_broadcaster:
       type: joint_state_broadcaster/JointStateBroadcaster
