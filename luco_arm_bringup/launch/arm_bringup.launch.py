@@ -8,7 +8,9 @@ import os
 import xacro
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, OpaqueFunction
+import yaml
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction, RegisterEventHandler
+from launch.event_handlers import OnProcessExit
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
@@ -68,6 +70,15 @@ def launch_setup(context):
             arguments=[name, '--controller-manager', '/controller_manager'],
         )
 
+    arm_spawner = spawner('arm_controller')
+    home = home_pose()
+    go_home = ExecuteProcess(cmd=[
+        'ros2', 'topic', 'pub', '--once', '-w', '1', '/arm_controller/joint_trajectory',
+        'trajectory_msgs/msg/JointTrajectory',
+        f'{{joint_names: [arm_joint1, arm_joint2, arm_joint3, arm_joint4], '
+        f'points: [{{positions: {home}, time_from_start: {{sec: 6}}}}]}}',
+    ], output='screen')
+
     return [
         Node(
             package='robot_state_publisher',
@@ -91,8 +102,13 @@ def launch_setup(context):
             }],
         ),
         spawner('joint_state_broadcaster'),
-        spawner('arm_controller'),
+        arm_spawner,
         spawner('gripper_controller'),
+        # arm_controller 가 켜지면 ○ home 자세로 천천히 이동 (값은 텔레옵 yaml 의 home 프리셋)
+        RegisterEventHandler(
+            OnProcessExit(target_action=arm_spawner, on_exit=[go_home]),
+            condition=IfCondition(LaunchConfiguration('go_home')),
+        ),
         Node(
             package='rviz2',
             executable='rviz2',
@@ -100,6 +116,17 @@ def launch_setup(context):
             condition=IfCondition(LaunchConfiguration('rviz')),
         ),
     ]
+
+
+def home_pose():
+    """텔레옵 yaml 의 home 프리셋 관절각 4개 (프리셋을 바꾸면 bringup 시작 자세도 같이 바뀜)."""
+    path = os.path.join(get_package_share_directory('luco_arm_teleop'), 'config', 'joy_teleop.yaml')
+    with open(path) as f:
+        p = yaml.safe_load(f)['arm_joy_teleop']['ros__parameters']
+    i = p['preset_names'].index('home')
+    home = [float(x) for x in p['preset_poses'][4 * i:4 * i + 4]]
+    assert len(home) == 4, home
+    return home
 
 
 def generate_launch_description():
@@ -110,6 +137,9 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'port', default_value='/dev/serial/by-id/usb-FTDI_USB__-__Serial_Converter_FT2N06S5-if00-port0',
             description='U2D2 시리얼 포트'),
+        DeclareLaunchArgument(
+            'go_home', default_value='true',
+            description='true: 컨트롤러가 켜지면 ○ home 자세로 6 초 동안 이동'),
         DeclareLaunchArgument(
             'rviz', default_value='true',
             description='RViz 실행 여부'),
