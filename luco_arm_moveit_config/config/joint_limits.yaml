@@ -1,0 +1,44 @@
+# MoveIt 이 경로를 계획하고 시간을 매길 때 쓰는 관절 한계 (URDF 값을 덮어씀).
+# 값은 모두 소수로 쓸 것 (정수로 쓰면 move_group 이 'expected [double] got [integer]' 로 죽음)
+#
+# 위치 한계: URDF(팀 luco_description)는 arm_joint1 이 continuous, arm_joint3 이 0~180도라 실제 모터 범위와 다름.
+#   텔레옵 joy_teleop.yaml 의 joint_lower/upper 와 같은 값 (모터 Position Limit 보다 조금 안쪽)
+# 속도: 모터 Profile Velocity 50 = 약 1.2 rad/s 보다 느리게 (모터가 못 따라가면 컨트롤러가 목표 오차로 실패)
+# 가속도: 모터 Profile Acceleration 25 = 약 9.4 rad/s^2. 팔이 흔들리지 않게 훨씬 낮게
+
+default_velocity_scaling_factor: 0.5
+default_acceleration_scaling_factor: 0.5
+
+joint_limits:
+  arm_joint1:
+    has_position_limits: true
+    min_position: -3.10
+    max_position: 3.10
+    has_velocity_limits: true
+    max_velocity: 1.0
+    has_acceleration_limits: true
+    max_acceleration: 2.0
+  arm_joint2:
+    has_position_limits: true
+    min_position: 0.0
+    max_position: 3.10
+    has_velocity_limits: true
+    max_velocity: 1.0
+    has_acceleration_limits: true
+    max_acceleration: 2.0
+  arm_joint3:
+    has_position_limits: true
+    min_position: 0.0
+    max_position: 2.33
+    has_velocity_limits: true
+    max_velocity: 1.0
+    has_acceleration_limits: true
+    max_acceleration: 2.0
+  arm_joint4:
+    has_position_limits: true
+    min_position: -1.55
+    max_position: 1.55
+    has_velocity_limits: true
+    max_velocity: 1.0
+    has_acceleration_limits: true
+    max_acceleration: 2.0

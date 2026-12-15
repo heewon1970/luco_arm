@@ -1,0 +1,26 @@
+moveit_setup_assistant_config:
+  urdf:
+    package: luco_bringup
+    relative_path: urdf/luco.urdf.xacro
+    xacro_args: with_arm:=true use_mock:=true use_mock_arm:=true
+  srdf:
+    relative_path: config/luco.srdf
+  package_settings:
+    author_name: hw
+    author_email: hw@todo.todo
+    generated_timestamp: 1797366597
+  control_xacro:
+    command:
+      - position
+    state:
+      - position
+      - velocity
+  modified_urdf:
+    xacros:
+      - control_xacro
+  control_xacro:
+    command:
+      - position
+    state:
+      - position
+      - velocity
