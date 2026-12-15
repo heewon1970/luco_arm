@@ -7,7 +7,8 @@ Luco 매니퓰레이터(팔 4축 + 그리퍼, 다이나믹셀) ROS 2 Jazzy 패�
 | `luco_arm_teleop` | 게임패드로 끝점(x, y, z, 접근 각도)을 조종하는 텔레옵 (수치 IK) |
 
 팔 bringup 은 **팀 `luco_bringup`** 의 `luco.launch.py` 에 들어 있다 (2026-12-15 `luco_arm_bringup` 에서 옮김).
-팔 ros2_control 은 `luco_bringup/urdf/luco_arm.ros2_control.xacro`, 컨트롤러 설정은 `luco_bringup/config/arm_controllers.yaml`.
+팔 ros2_control 은 바퀴 것 옆 `luco_description/ros2_control/luco_arm.ros2_control.xacro`
+(`luco.ros2_control.xacro` 가 `with_arm:=true` 일 때 include), 컨트롤러 설정은 `luco_bringup/config/arm_controllers.yaml`.
 로봇 모델은 **팀 `luco_description`** 을 쓴다. 둘 다 이 저장소에는 없고 같은 워크스페이스에 있어야 한다.
 
 - `luco_description` 의 관절 한계는 모터 범위와 달라서(arm_joint1 continuous 등),
@@ -15,10 +16,9 @@ Luco 매니퓰레이터(팔 4축 + 그리퍼, 다이나믹셀) ROS 2 Jazzy 패�
 - 2026-12-04 새 CAD 반영: 팔 아래 10 mm 스페이서(`arm_spacer_link`), 손목 roll(`arm_joint5`) 없음
   (그리퍼 베이스가 `arm_link4` 에 고정), 팔 관절 축이 약 1.76도 기울어짐.
   텔레옵의 `tcp_offset`, `approach_axis`, 작업 공간 박스를 여기에 맞춰 고침.
-- 그리퍼는 `gripper_left_joint1` 하나만 구동 관절이다. 팀 `luco_description` 은 오른쪽 손가락
-  (`gripper_right_joint1`)이 독립 관절이라, `luco.launch.py` 가 모델을 읽은 뒤 **메모리에서만**
-  `gripper_left_joint1` 의 mimic(x-1)으로 바꿔서 쓴다 (`luco_description` 파일은 수정하지 않음).
-  그래서 RViz 에서 양쪽이 같이 움직인다. 실제 모터는 transmission 행렬로 양쪽(ID 5, 6) 다 움직임.
+- 그리퍼는 `gripper_left_joint1` 하나만 구동 관절이다. 오른쪽 손가락(`gripper_right_joint1`)은
+  `luco_description` 에서 왼쪽의 mimic(x -1)이라 RViz 에서 양쪽이 같이 움직인다.
+  실제 모터는 transmission 행렬로 양쪽(ID 5, 6) 다 움직임.
 
 ## 하드웨어
 
