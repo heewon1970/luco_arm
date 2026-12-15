@@ -5,6 +5,7 @@
 - 입력 -> 목표 (x, y, z, pitch) 를 조금씩 이동 -> 수치 IK -> /arm_controller/joint_trajectory
 - 목표가 작업 공간 밖이거나 관절 한계에 걸려 IK가 실패하면 그 방향으로는 더 가지 않음
 - 그리퍼: R2 닫기, L2 열기 (/gripper_controller/gripper_cmd 액션)
+- ✕: 통신이 끊겨 팔이 꺼졌을 때 하드웨어와 컨트롤러를 다시 켬
 - 프리셋 자세: 버튼 (기본 ○ = 초기 위치, △ = 파지 자세) -> 천천히 이동
   (방향키/스틱을 움직이면 그 자리에서 멈추고 직접 조종). preset_* 파라미터로 몇 개든 추가 가능
 """
@@ -12,7 +13,9 @@ import numpy as np
 import rclpy
 from control_msgs.action import ParallelGripperCommand
 from control_msgs.msg import JointTrajectoryControllerState
+from controller_manager_msgs.srv import SetHardwareComponentState, SwitchController
 from geometry_msgs.msg import PointStamped
+from lifecycle_msgs.msg import State
 from rclpy.action import ActionClient
 from rclpy.duration import Duration
 from rclpy.node import Node
@@ -59,6 +62,8 @@ class JoyTeleop(Node):
         # use_deadman true 면 deadman 버튼을 누르고 있는 동안만 움직임 (떼면 정지, 프리셋 이동도 멈춤)
         self.use_deadman = p('use_deadman', False).value
         self.deadman_button = p('deadman_button', 9).value     # LB / L1
+        # 통신이 끊겨 팔 하드웨어/컨트롤러가 꺼졌을 때 이 버튼으로 다시 켬 (기본 ✕)
+        self.recover_button = p('recover_button', 0).value
         # 방향키 (game_controller_node 버튼 11~14): 누르고 있는 동안 dpad_speed 로 이동
         self.dpad_up = p('dpad_up', 11).value
         self.dpad_down = p('dpad_down', 12).value
@@ -135,6 +140,10 @@ class JoyTeleop(Node):
         self.marker_pub.publish(self.workspace_markers())
         self.gripper = ActionClient(
             self, ParallelGripperCommand, '/gripper_controller/gripper_cmd')
+        self.hw_client = self.create_client(
+            SetHardwareComponentState, '/controller_manager/set_hardware_component_state')
+        self.switch_client = self.create_client(SwitchController, '/controller_manager/switch_controller')
+        self.recovering = False
         self.create_timer(1.0 / self.rate, self.on_timer)
         self.get_logger().info('waiting for /robot_description and /joint_states ...')
 
@@ -266,6 +275,43 @@ class JoyTeleop(Node):
         was = 0 <= idx < len(self.prev_buttons) and self.prev_buttons[idx] == 1
         return self._button(idx) and not was
 
+    def recover(self):
+        """통신 실패로 꺼진 팔 하드웨어를 다시 켜고(다이나믹셀 재연결·초기화), 컨트롤러를 다시 켬."""
+        if self.recovering:
+            return
+        if not (self.hw_client.service_is_ready() and self.switch_client.service_is_ready()):
+            self.get_logger().warn('recover: controller_manager services not ready')
+            return
+        self.recovering = True
+        self.goto = None
+        self.get_logger().info('recover: reactivating LucoArmSystem ...')
+        req = SetHardwareComponentState.Request()
+        req.name = 'LucoArmSystem'
+        req.target_state = State(id=State.PRIMARY_STATE_ACTIVE, label='active')
+        self.hw_client.call_async(req).add_done_callback(self._on_hw_active)
+
+    def _on_hw_active(self, fut):
+        res = fut.result()
+        if res is None or not res.ok:
+            self.recovering = False
+            state = res.state.label if res is not None else '?'
+            self.get_logger().error(f'recover: hardware did not come back (state: {state}). '
+                                    'Check the cable/power, then restart bringup')
+            return
+        req = SwitchController.Request()
+        req.activate_controllers = ['joint_state_broadcaster', 'arm_controller', 'gripper_controller']
+        req.strictness = SwitchController.Request.BEST_EFFORT   # 이미 켜진 컨트롤러는 그대로 둠
+        self.switch_client.call_async(req).add_done_callback(self._on_switched)
+
+    def _on_switched(self, fut):
+        self.recovering = False
+        res = fut.result()
+        if res is None or not res.ok:
+            self.get_logger().error('recover: controllers did not start')
+            return
+        self.deadman_prev = False   # 다음 입력 때 현재 자세에서 다시 시작
+        self.get_logger().info('recover: arm is back')
+
     def send_gripper(self, position):
         if not self.gripper.server_is_ready():
             self.get_logger().warn('gripper action server not ready')
@@ -286,6 +332,8 @@ class JoyTeleop(Node):
             self.goto = None
             return
 
+        if self._pressed(self.recover_button):
+            self.recover()
         if self._trigger_pressed(self.gripper_close_axis):
             self.send_gripper(self.gripper_closed)
         if self._trigger_pressed(self.gripper_open_axis):
