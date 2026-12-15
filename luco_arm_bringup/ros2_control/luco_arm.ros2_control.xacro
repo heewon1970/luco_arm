@@ -54,7 +54,7 @@
   </xacro:macro>
 
   <!-- 그리퍼 손가락 모터. Operating Mode 5 = Current-based Position Control.
-       Goal Current 단위 3.36 mA (MX-64 2.0). 150 = 약 0.5 A, 쥐는 힘 상한. 실제로 쥐어 보며 조정 -->
+       Goal Current 단위 3.36 mA (MX-64 2.0). 75 = 약 0.25 A, 쥐는 힘 상한. 실제로 쥐어 보며 조정 -->
   <xacro:macro name="luco_gripper_dxl" params="name id">
     <gpio name="${name}">
       <param name="type">dxl</param>
@@ -72,8 +72,9 @@
            거부되고 팔 초기화 전체가 실패했음. 1941 = MX-64 2.0 기본값.
            실제 쥐는 힘 상한은 아래 Goal Current 가 정함 -->
       <param name="Current Limit">1941</param>
-      <!-- 150 = 약 0.5 A. 300(1 A) 에서는 팔을 뻗고 쥘 때 전체 전류가 4 A 를 넘어 통신이 끊겼음 (2026-12-15) -->
-      <param name="Goal Current">150</param>
+      <!-- 75 = 약 0.25 A. 300(1 A) 에서는 팔을 뻗고 쥘 때 전체 전류가 4 A 를 넘어 통신이 끊겼음 (2026-12-15).
+           150(0.5 A) 에서도 상자를 잘 쥐어서 한 번 더 절반으로 -->
+      <param name="Goal Current">75</param>
     </gpio>
   </xacro:macro>
 
