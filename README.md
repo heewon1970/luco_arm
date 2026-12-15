@@ -84,11 +84,12 @@ ros2 launch luco_bringup luco.launch.py
 | `arm_port` | `/dev/mani_luco` | U2D2 포트 |
 | `go_home` | true | 팔 컨트롤러가 켜지면 6 초 동안 ○ home 자세(텔레옵 yaml 의 `home` 프리셋)로 |
 | `with_rviz` | false | RViz |
+| `with_joy` | false | 주행 조이스틱(luco_joy). 팔 텔레옵과 같은 스틱을 써서 기본으로 끔. 주행만 할 때 true |
 
 모두 mock, 팔만 볼 때 (주행/카메라 끄기):
 
 ```bash
-ros2 launch luco_bringup luco.launch.py use_mock:=true with_nav:=false with_guard:=false with_joy:=false with_cameras:=false
+ros2 launch luco_bringup luco.launch.py use_mock:=true with_nav:=false with_guard:=false with_cameras:=false
 ```
 
 바퀴와 팔은 같은 controller_manager 에 하드웨어만 따로(`LucoSystem`, `LucoArmSystem`) 들어간다.
