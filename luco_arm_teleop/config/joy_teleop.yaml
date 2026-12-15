@@ -65,7 +65,7 @@ arm_joy_teleop:
     gripper_open_axis: 4   # L2
     trigger_threshold: 0.5
     # 95 mm 상자에 손가락이 닿는 각도는 약 -0.92 ~ -1.0 rad (2026-12-15 실측, 쥐는 방향에 따라 다름).
-    # 그리퍼가 전류 기반 위치 제어(모드 5)라 목표를 물체보다 충분히 안쪽에 두면 Goal Current(약 0.25 A) 만큼 일정하게 쥠
+    # 그리퍼가 전류 기반 위치 제어(모드 5)라 목표를 물체보다 충분히 안쪽에 두면 Goal Current(약 0.13 A) 만큼 일정하게 쥠
     gripper_closed: -1.4   # rad (gripper_left_joint1), 약 -80도 (맨 처음 값)
     gripper_open: 0.0
 
