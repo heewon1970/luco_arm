@@ -1,6 +1,6 @@
-"""조이스틱 텔레옵. 먼저 luco_arm_bringup 을 띄운 뒤 실행.
+"""조이스틱 텔레옵. 먼저 팀 luco_bringup 을 팔과 함께 띄운 뒤 실행.
 
-  ros2 launch luco_arm_bringup arm_bringup.launch.py use_mock_arm:=true
+  ros2 launch luco_bringup luco.launch.py use_mock:=true
   ros2 launch luco_arm_teleop joy_teleop.launch.py
 """
 import os

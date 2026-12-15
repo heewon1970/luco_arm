@@ -4,11 +4,11 @@ Luco 매니퓰레이터(팔 4축 + 그리퍼, 다이나믹셀) ROS 2 Jazzy 패�
 
 | 패키지 | 내용 |
 |---|---|
-| `luco_arm_bringup` | 팔/그리퍼만 띄우는 bringup (진입점 xacro, 팔 ros2_control `ros2_control/luco_arm.ros2_control.xacro`, 컨트롤러 설정, launch) |
 | `luco_arm_teleop` | 게임패드로 끝점(x, y, z, 접근 각도)을 조종하는 텔레옵 (수치 IK) |
 
-로봇 모델은 **팀 `luco_ws` 의 `luco_description`** 을 쓴다 (이 저장소에는 없음).
-같은 워크스페이스에 `luco_description` 이 있어야 빌드/실행된다.
+팔 bringup 은 **팀 `luco_bringup`** 의 `luco.launch.py` 에 들어 있다 (2026-12-15 `luco_arm_bringup` 에서 옮김).
+팔 ros2_control 은 `luco_bringup/urdf/luco_arm.ros2_control.xacro`, 컨트롤러 설정은 `luco_bringup/config/arm_controllers.yaml`.
+로봇 모델은 **팀 `luco_description`** 을 쓴다. 둘 다 이 저장소에는 없고 같은 워크스페이스에 있어야 한다.
 
 - `luco_description` 의 관절 한계는 모터 범위와 달라서(arm_joint1 continuous 등),
   텔레옵은 `joy_teleop.yaml` 의 `joint_lower/upper` 로 따로 제한한다.
@@ -16,7 +16,7 @@ Luco 매니퓰레이터(팔 4축 + 그리퍼, 다이나믹셀) ROS 2 Jazzy 패�
   (그리퍼 베이스가 `arm_link4` 에 고정), 팔 관절 축이 약 1.76도 기울어짐.
   텔레옵의 `tcp_offset`, `approach_axis`, 작업 공간 박스를 여기에 맞춰 고침.
 - 그리퍼는 `gripper_left_joint1` 하나만 구동 관절이다. 팀 `luco_description` 은 오른쪽 손가락
-  (`gripper_right_joint1`)이 독립 관절이라, `arm_bringup.launch.py` 가 모델을 읽은 뒤 **메모리에서만**
+  (`gripper_right_joint1`)이 독립 관절이라, `luco.launch.py` 가 모델을 읽은 뒤 **메모리에서만**
   `gripper_left_joint1` 의 mimic(x-1)으로 바꿔서 쓴다 (`luco_description` 파일은 수정하지 않음).
   그래서 RViz 에서 양쪽이 같이 움직인다. 실제 모터는 transmission 행렬로 양쪽(ID 5, 6) 다 움직임.
 
@@ -68,19 +68,31 @@ colcon build --symlink-install && source install/setup.bash
 
 ## 실행
 
-모터 없이 (mock):
+로봇 전체(바퀴 + 팔 + 주행 등)는 팀 bringup 하나로 띄운다:
 
 ```bash
-ros2 launch luco_arm_bringup arm_bringup.launch.py use_mock_arm:=true
+ros2 launch luco_bringup luco.launch.py
 ```
 
-실제 다이나믹셀:
+팔 관련 인자:
+
+| 인자 | 기본값 | 뜻 |
+|---|---|---|
+| `with_arm` | true | 팔/그리퍼를 같이 띄움. false 면 바퀴만 |
+| `use_mock` | false | 바퀴(와 기본으로 팔도) mock |
+| `use_mock_arm` | `use_mock` 값 | 팔만 따로 mock/실물 (예: 바퀴 실물 + 팔 mock) |
+| `arm_port` | `/dev/mani_luco` | U2D2 포트 |
+| `go_home` | true | 팔 컨트롤러가 켜지면 6 초 동안 ○ home 자세(텔레옵 yaml 의 `home` 프리셋)로 |
+| `with_rviz` | false | RViz |
+
+모두 mock, 팔만 볼 때 (주행/카메라 끄기):
 
 ```bash
-ros2 launch luco_arm_bringup arm_bringup.launch.py
+ros2 launch luco_bringup luco.launch.py use_mock:=true with_nav:=false with_guard:=false with_joy:=false with_cameras:=false
 ```
 
-컨트롤러가 켜지면 팔이 6 초 동안 ○ home 자세(텔레옵 yaml 의 `home` 프리셋)로 간다. 끄려면 `go_home:=false`.
+바퀴와 팔은 같은 controller_manager 에 하드웨어만 따로(`LucoSystem`, `LucoArmSystem`) 들어간다.
+팔 통신이 끊겨 `LucoArmSystem` 이 꺼지면 joint_state_broadcaster 도 같이 멈추고(바퀴 주행은 계속됨), ✕ 로 다시 켠다.
 
 포트 기본값은 `/dev/mani_luco` 이다 (Luco 의 udev 규칙이 U2D2(시리얼 FT2N06S5)에 붙이는 이름, USB latency_timer 1 ms 도 같이 설정)
 (`/dev/ttyUSB*` 번호는 IMU 등과 순서가 바뀔 수 있음). 이 U2D2 에는 팀 카메라 팬 모터(ID 0)도 같이 달려 있어서,
