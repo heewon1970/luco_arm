@@ -1,0 +1,9 @@
+# 팔 U2D2 (FTDI FT232H, serial FT2N06S5) -> /dev/mani_luco, USB latency timer 1 ms
+# latency_timer 기본값 16 ms 면 100 Hz 제어 주기에서 모터 응답이 늦게 올라와 통신 실패가 남 (2026-12-15)
+#
+# 설치 (로봇 PC):
+#   sudo cp ~/luco_ws/src/luco_arm/udev/99-usb-mani-luco.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=tty
+# 확인:
+#   ls -l /dev/mani_luco && cat /sys/bus/usb-serial/devices/$(basename $(readlink -f /dev/mani_luco))/latency_timer   # 1
+SUBSYSTEM=="tty", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6014", ATTRS{serial}=="FT2N06S5", MODE="0666", SYMLINK+="mani_luco", RUN+="/bin/sh -c 'echo 1 > /sys/bus/usb-serial/devices/%k/latency_timer'"

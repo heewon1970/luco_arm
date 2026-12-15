@@ -94,7 +94,8 @@ ros2 launch luco_bringup luco.launch.py use_mock:=true with_nav:=false with_guar
 바퀴와 팔은 같은 controller_manager 에 하드웨어만 따로(`LucoSystem`, `LucoArmSystem`) 들어간다.
 팔 통신이 끊겨 `LucoArmSystem` 이 꺼지면 joint_state_broadcaster 도 같이 멈추고(바퀴 주행은 계속됨), ✕ 로 다시 켠다.
 
-포트 기본값은 `/dev/mani_luco` 이다 (Luco 의 udev 규칙이 U2D2(시리얼 FT2N06S5)에 붙이는 이름, USB latency_timer 1 ms 도 같이 설정)
+포트 기본값은 `/dev/mani_luco` 이다. udev 규칙 `udev/99-usb-mani-luco.rules` 가 U2D2(시리얼 FT2N06S5)에 이 이름을 붙이고
+USB latency_timer 를 1 ms 로 낮춘다 (기본 16 ms 면 100 Hz 에서 통신 실패). 새 PC 에서는 파일 안의 설치 명령으로 넣을 것
 (`/dev/ttyUSB*` 번호는 IMU 등과 순서가 바뀔 수 있음). 이 U2D2 에는 팀 카메라 팬 모터(ID 0)도 같이 달려 있다.
 팬은 0도로 맞춰 두고 읽지 않는다 (2026-12-15): bringup 의 `LucoPanFixed`(상태만 있는 가짜 하드웨어)가
 `camera_pan_joint = 0` 을 발행해서 카메라 TF 가 이어진다. 그래서 `lucoCV` 의 `pan_node` / `pan_state_node` 는
