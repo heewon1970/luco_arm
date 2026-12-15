@@ -48,7 +48,7 @@
       <param name="Return Delay Time">0</param>
       <!-- 처음엔 느리게: Profile Velocity 단위 0.229 rpm (50 = 약 11 rpm) -->
       <param name="Profile Velocity">50</param>
-      <param name="Profile Acceleration">25</param>
+      <param name="Profile Acceleration">10</param>
       <param name="Position I Gain">${i_gain}</param>
     </gpio>
   </xacro:macro>
@@ -69,7 +69,7 @@
       <param name="Operating Mode">5</param>
       <param name="Return Delay Time">0</param>
       <param name="Profile Velocity">50</param>
-      <param name="Profile Acceleration">25</param>
+      <param name="Profile Acceleration">10</param>
       <!-- Current Limit(EEPROM)을 먼저 맞춤 (드라이버가 *Limit 항목을 Goal Current 보다 먼저 씀).
            모터를 바꿔 끼우면 낮게 설정된 모터가 있을 수 있어서(예: 200) 항상 기본값 1941 로 씀 -->
       <param name="Current Limit">1941</param>
