@@ -23,7 +23,7 @@
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
   <xacro:arg name="use_mock_arm" default="false"/>
-  <xacro:arg name="dxl_port_name" default="/dev/serial/by-id/usb-FTDI_USB__-__Serial_Converter_FT2N06S5-if00-port0"/>
+  <xacro:arg name="dxl_port_name" default="/dev/mani_luco"/>
   <xacro:arg name="dxl_baud_rate" default="1000000"/>
 
   <!-- 팔 관절 공통 모터 설정. Operating Mode 3 = Position Control (모터의 Min/Max Position Limit 적용) -->
@@ -45,7 +45,7 @@
       <param name="Operating Mode">3</param>
       <param name="Min Position Limit">${min_pos}</param>
       <param name="Max Position Limit">${max_pos}</param>
-      <param name="Return Delay Time">0</param>
+      <param name="Return Delay Time">250</param>
       <!-- 처음엔 느리게: Profile Velocity 단위 0.229 rpm (50 = 약 11 rpm) -->
       <param name="Profile Velocity">50</param>
       <param name="Profile Acceleration">25</param>
@@ -67,7 +67,7 @@
       <state_interface name="Present Velocity"/>
       <state_interface name="Present Current"/>
       <param name="Operating Mode">5</param>
-      <param name="Return Delay Time">0</param>
+      <param name="Return Delay Time">250</param>
       <param name="Profile Velocity">50</param>
       <param name="Profile Acceleration">25</param>
       <!-- Current Limit(EEPROM)을 먼저 맞춤 (드라이버가 *Limit 항목을 Goal Current 보다 먼저 씀).
@@ -96,7 +96,7 @@
         <plugin>dynamixel_hardware_interface/DynamixelHardware</plugin>
         <param name="port_name">$(arg dxl_port_name)</param>
         <param name="baud_rate">$(arg dxl_baud_rate)</param>
-        <param name="error_timeout_ms">500</param>
+        <param name="error_timeout_ms">1000</param>
         <param name="dynamixel_model_folder">/param/dxl_model</param>
         <param name="number_of_joints">5</param>
         <param name="number_of_transmissions">6</param>

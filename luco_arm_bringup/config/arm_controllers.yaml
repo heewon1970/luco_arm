@@ -1,7 +1,7 @@
 controller_manager:
   ros__parameters:
-    # 50 Hz: 100 Hz 에서는 모터 6개 읽기가 10 ms 주기를 넘겨 통신 실패가 이어짐 (2026-12-15 실물 bag 으로 확인)
-    update_rate: 50  # Hz
+    # 100 Hz: /dev/mani_luco udev 규칙이 USB latency_timer 를 1 ms 로 낮춤 (예전 50 Hz 는 기본 16 ms 때문에 100 Hz 가 주기를 넘겼음)
+    update_rate: 100  # Hz
 
     joint_state_broadcaster:
       type: joint_state_broadcaster/JointStateBroadcaster

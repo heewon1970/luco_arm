@@ -98,7 +98,7 @@ def launch_setup(context):
             executable='joint_state_publisher',
             parameters=[{
                 'source_list': ['/joint_state_broadcaster/joint_states'],
-                'rate': 50,
+                'rate': 100,
             }],
         ),
         spawner('joint_state_broadcaster'),
@@ -135,7 +135,7 @@ def generate_launch_description():
             'use_mock_arm', default_value='false',
             description='true: 다이나믹셀 없이 가짜 하드웨어(mock)로 팔/그리퍼 실행'),
         DeclareLaunchArgument(
-            'port', default_value='/dev/serial/by-id/usb-FTDI_USB__-__Serial_Converter_FT2N06S5-if00-port0',
+            'port', default_value='/dev/mani_luco',
             description='U2D2 시리얼 포트'),
         DeclareLaunchArgument(
             'go_home', default_value='true',
