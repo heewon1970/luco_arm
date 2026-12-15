@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
-from luco_arm_teleop.kinematics import _axis_angle_to_rot, _rpy_to_rot
+from luco_arm_common.kinematics import _axis_angle_to_rot, _rpy_to_rot
 
 G = 9.81
 

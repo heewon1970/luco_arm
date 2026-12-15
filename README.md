@@ -4,7 +4,8 @@ Luco 매니퓰레이터(팔 4축 + 그리퍼, 다이나믹셀) ROS 2 Jazzy 패�
 
 | 패키지 | 내용 |
 |---|---|
-| `luco_arm_teleop` | 게임패드로 끝점(x, y, z, 접근 각도)을 조종하는 텔레옵 (수치 IK) |
+| `luco_arm_common` | 텔레옵과 플래너가 같이 쓰는 팔 기구학(FK, 수치 IK)과 작업 공간 제한 |
+| `luco_arm_teleop` | 게임패드로 끝점(x, y, z, 접근 각도)을 조종하는 텔레옵 (수치 IK) | — 비상용
 
 팔 bringup 은 **팀 `luco_bringup`** 의 `luco.launch.py` 에 들어 있다 (2026-12-15 `luco_arm_bringup` 에서 옮김).
 팔 ros2_control 은 바퀴 것 옆 `luco_description/ros2_control/luco_arm.ros2_control.xacro`

@@ -27,8 +27,8 @@ from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 from visualization_msgs.msg import Marker, MarkerArray
 
 from luco_arm_teleop.gravity import GravityModel
-from luco_arm_teleop.kinematics import ArmKinematics
-from luco_arm_teleop.workspace import Workspace
+from luco_arm_common.kinematics import ArmKinematics
+from luco_arm_common.workspace import Workspace
 
 
 class JoyTeleop(Node):
