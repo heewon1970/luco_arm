@@ -65,9 +65,9 @@ arm_joy_teleop:
     gripper_open_axis: 4   # L2
     trigger_threshold: 0.5
     # 95 mm 상자에 손가락이 닿는 각도 -0.923 rad (2026-12-15, 토크 끈 채 손으로 맞춰 실측. ID5 -0.971, ID6 +0.874).
-    # 그리퍼가 Position 모드(힘 상한 없음). -0.96, -1.0 은 너무 약하게 쥐어서 닿는 위치 +0.13 rad(손가락당 약 6~7 mm)로.
+    # 그리퍼가 Position 모드(힘 상한 없음). -0.96, -1.0, -1.05 는 약하게 쥐어서 -70도(-1.22 rad, 닿는 위치보다 약 17도 더)로.
     # 더 작은 물체는 더 음수로. 너무 음수면 모터가 계속 세게 눌러 전류가 커짐
-    gripper_closed: -1.05  # rad (gripper_left_joint1)
+    gripper_closed: -1.22  # rad (gripper_left_joint1), 약 -70도
     gripper_open: 0.0
 
     # ---- 프리셋 자세 (버튼 -> 그 관절각 [rad] 으로 천천히 이동, 방향키/스틱을 움직이면 그 자리에서 멈춤) ----
