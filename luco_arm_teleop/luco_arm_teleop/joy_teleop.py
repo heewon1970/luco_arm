@@ -18,6 +18,7 @@ from geometry_msgs.msg import PointStamped
 from lifecycle_msgs.msg import State
 from rclpy.action import ActionClient
 from rclpy.duration import Duration
+from rcl_interfaces.msg import ParameterDescriptor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import Joy, JointState
@@ -34,83 +35,84 @@ class JoyTeleop(Node):
 
     def __init__(self):
         super().__init__('arm_joy_teleop')
-        p = self.declare_parameter
+        # 모든 값은 config/joy_teleop.yaml 에서만 정함 (코드에 기본값을 두면 yaml 과 어긋나서 헷갈림).
+        # yaml 에 빠진 값이 있으면 바로 에러. launch 로 실행할 것 (ros2 launch luco_arm_teleop joy_teleop.launch.py)
+        def p(name):
+            v = self.declare_parameter(name, descriptor=ParameterDescriptor(dynamic_typing=True)).value
+            if v is None:
+                raise ValueError(f"'{name}' is missing in joy_teleop.yaml")
+            return v
+
         # 기구학
-        self.base_link = p('base_link', 'arm_base_link').value
-        self.tip_link = p('tip_link', 'gripper_base_link').value
-        self.tcp_offset = list(p('tcp_offset', [-0.11, 0.0, 0.024]).value)
-        self.approach_axis = list(p('approach_axis', [-1.0, 0.0, 0.0]).value)
+        self.base_link = p('base_link')
+        self.tip_link = p('tip_link')
+        self.tcp_offset = list(p('tcp_offset'))
+        self.approach_axis = list(p('approach_axis'))
         # 움직이는 관절과 그 한계. URDF 의 한계(팀 luco_description 은 arm_joint1 continuous,
         # arm_joint3 0~180도)는 모터 Position Control 범위(0~4095 = -pi~pi 근처)와 달라서 여기서 따로 정함.
         # 체인 위에 다른 회전 관절이 있으면 0 rad 고정으로 계산 (새 CAD 에는 없음)
-        self.arm_joints = list(p('arm_joints', ['arm_joint1', 'arm_joint2', 'arm_joint3', 'arm_joint4']).value)
-        self.joint_lower = list(p('joint_lower', [-3.10, 0.0, 0.0, -1.55]).value)
-        self.joint_upper = list(p('joint_upper', [3.10, 3.10, 2.33, 1.55]).value)
+        self.arm_joints = list(p('arm_joints'))
+        self.joint_lower = list(p('joint_lower'))
+        self.joint_upper = list(p('joint_upper'))
         # 속도와 주기
-        self.rate = p('rate', 30.0).value
-        self.linear_speed = p('linear_speed', 0.08).value      # m/s (스틱 끝까지)
-        self.pitch_speed = p('pitch_speed', 0.6).value         # rad/s
-        # rad, 한 주기 최대 관절 변화. 기본 0.04 x 30 Hz = 1.2 rad/s (모터 Profile Velocity 50 과 맞춤)
-        self.max_joint_step = p('max_joint_step', 0.04).value
+        self.rate = p('rate')
+        self.linear_speed = p('linear_speed')      # m/s (스틱 끝까지)
+        self.pitch_speed = p('pitch_speed')         # rad/s
+        # rad, 한 주기 최대 관절 변화. 0.04 x 30 Hz = 1.2 rad/s (모터 Profile Velocity 50 과 맞춤)
+        self.max_joint_step = p('max_joint_step')
         # rad. 명령이 실제 팔보다 이만큼 넘게 앞서 있으면 더 보내지 않고 기다림 (손을 뗐을 때 팔이
         # 따라잡느라 더 움직이는 거리의 상한). 중력으로 처지는 양(2~4도)보다는 커야 함
-        self.max_lead = p('max_lead', 0.15).value
-        self.deadzone = p('deadzone', 0.15).value
+        self.max_lead = p('max_lead')
+        self.deadzone = p('deadzone')
         # 이 시간 동안 /joy 가 안 오면 멈춤 (조이스틱 연결이 끊겨도 계속 움직이지 않게)
-        self.joy_timeout = p('joy_timeout', 0.5).value
-        # 조이스틱 매핑 (기본값: joy 패키지 game_controller_node, Xbox / DualSense 배치)
+        self.joy_timeout = p('joy_timeout')
+        # 조이스틱 매핑 (joy 패키지 game_controller_node, Xbox / DualSense 배치)
         # use_deadman true 면 deadman 버튼을 누르고 있는 동안만 움직임 (떼면 정지, 프리셋 이동도 멈춤)
-        self.use_deadman = p('use_deadman', False).value
-        self.deadman_button = p('deadman_button', 9).value     # LB / L1
+        self.use_deadman = p('use_deadman')
+        self.deadman_button = p('deadman_button')     # LB / L1
         # 통신이 끊겨 팔 하드웨어/컨트롤러가 꺼졌을 때 이 버튼으로 다시 켬 (기본 ✕)
-        self.recover_button = p('recover_button', 0).value
+        self.recover_button = p('recover_button')
         # 방향키 (game_controller_node 버튼 11~14): 누르고 있는 동안 dpad_speed 로 이동
-        self.dpad_up = p('dpad_up', 11).value
-        self.dpad_down = p('dpad_down', 12).value
-        self.dpad_left = p('dpad_left', 13).value
-        self.dpad_right = p('dpad_right', 14).value
-        self.dpad_speed = p('dpad_speed', 0.05).value           # m/s
-        self.dpad_x_sign = p('dpad_x_sign', -1.0).value         # 위 -> -x (팔이 뻗은 쪽, 카메라 쪽)
-        self.dpad_y_sign = p('dpad_y_sign', 1.0).value          # 오른쪽 -> +y
+        self.dpad_up = p('dpad_up')
+        self.dpad_down = p('dpad_down')
+        self.dpad_left = p('dpad_left')
+        self.dpad_right = p('dpad_right')
+        self.dpad_speed = p('dpad_speed')           # m/s
+        self.dpad_x_sign = p('dpad_x_sign')         # 위 -> -x (팔이 뻗은 쪽, 카메라 쪽)
+        self.dpad_y_sign = p('dpad_y_sign')          # 오른쪽 -> +y
         # 왼쪽 스틱 위/아래: 올리기/내리기 (스틱 위 = +1)
-        self.axis_z = p('axis_z', 1).value
-        self.axis_z_sign = p('axis_z_sign', 1.0).value
+        self.axis_z = p('axis_z')
+        self.axis_z_sign = p('axis_z_sign')
         # 접근 각도: 오른쪽 스틱 위/아래 (위로 밀면 그리퍼 들기, 아래로 당기면 숙이기)
-        self.axis_pitch = p('axis_pitch', 3).value
-        self.axis_pitch_sign = p('axis_pitch_sign', -1.0).value
+        self.axis_pitch = p('axis_pitch')
+        self.axis_pitch_sign = p('axis_pitch_sign')
         # 그리퍼: 트리거를 threshold 넘게 누르는 순간 한 번 명령 (트리거 값은 절댓값으로 읽음)
-        self.gripper_close_axis = p('gripper_close_axis', 5).value   # R2
-        self.gripper_open_axis = p('gripper_open_axis', 4).value     # L2
-        self.trigger_threshold = p('trigger_threshold', 0.5).value
-        self.gripper_closed = p('gripper_closed', -1.4).value
-        self.gripper_open = p('gripper_open', 0.0).value
+        self.gripper_close_axis = p('gripper_close_axis')   # R2
+        self.gripper_open_axis = p('gripper_open_axis')     # L2
+        self.trigger_threshold = p('trigger_threshold')
+        self.gripper_closed = p('gripper_closed')
+        self.gripper_open = p('gripper_open')
         # 프리셋 자세: L1 을 누른 채 preset_buttons[i] 를 누르면 preset_poses 의 i 번째(관절 4개)로 이동
-        self.preset_buttons = list(p('preset_buttons', [1, 3]).value)            # ○, △
-        self.preset_names = list(p('preset_names', ['home', 'grasp']).value)
-        flat = list(p('preset_poses', [0.0, 0.0, 0.0, 0.0,
-                                       0.0, 2.126, 1.257, -0.702]).value)
+        self.preset_buttons = list(p('preset_buttons'))            # ○, △
+        self.preset_names = list(p('preset_names'))
+        flat = list(p('preset_poses'))
         if len(flat) != 4 * len(self.preset_buttons) or len(self.preset_names) != len(self.preset_buttons):
             raise ValueError('preset_buttons / preset_names / preset_poses(4 per preset) lengths do not match')
         self.presets = [(b, n, np.array(flat[4 * k:4 * k + 4], dtype=float))
                         for k, (b, n) in enumerate(zip(self.preset_buttons, self.preset_names))]
-        self.ready_speed = p('preset_speed', 0.6).value  # 프리셋 자세로 갈 때 속도 (rad/s, 가장 많이 도는 관절 기준)
+        self.ready_speed = p('preset_speed')  # 프리셋 자세로 갈 때 속도 (rad/s, 가장 많이 도는 관절 기준)
         # 중력 보정: 모터에 보내는 각도 = 원하는 각도 - gain * scale * (중력 토크 [N*m], URDF 무게로 계산).
         # 무게 때문에 처지는 만큼(모터 처짐 + 링크/연결부 휨) 미리 반대로 더 올려서 보냄.
         # gain 0 = 끔. 맞추는 법은 joy_teleop.yaml 설명 참고
-        self.grav_gain = p('gravity_comp_gain', 0.0).value                 # rad / (N*m)
-        self.grav_scale = np.array(p('gravity_comp_scale', [0.0, 1.0, 1.0, 1.0]).value, dtype=float)
-        self.grav_max = p('gravity_comp_max', 0.15).value                  # rad, 관절마다 보정 상한
-        # 작업 공간 제한 (arm_base_link 기준). 기본값은 workspace.py / joy_teleop.yaml 설명 참고
+        self.grav_gain = p('gravity_comp_gain')                 # rad / (N*m)
+        self.grav_scale = np.array(p('gravity_comp_scale'), dtype=float)
+        self.grav_max = p('gravity_comp_max')                  # rad, 관절마다 보정 상한
+        # 작업 공간 제한 (arm_base_link 기준). 값 설명은 joy_teleop.yaml 참고
         self.workspace = Workspace(
-            list(p('workspace_min', [-0.65, -0.65, -0.20]).value),
-            list(p('workspace_max', [0.65, 0.65, 0.75]).value),
-            list(p('keep_out_boxes', [
-                -0.19, 0.48, -0.22, 0.29, -1.0, 0.09,    # 본체 + 바퀴
-                0.18, 0.36, -0.06, 0.13, -1.0, 0.20,     # 라이다
-                -0.21, -0.07, -0.07, 0.12, -1.0, 0.11,   # 카메라 마스트
-            ]).value))
-        self.check_links = list(p(
-            'keep_out_check_links', ['arm_link3', 'arm_link4', 'gripper_base_link']).value)
+            list(p('workspace_min')),
+            list(p('workspace_max')),
+            list(p('keep_out_boxes')))
+        self.check_links = list(p('keep_out_check_links'))
 
         self.kin = None
         self.grav = None
