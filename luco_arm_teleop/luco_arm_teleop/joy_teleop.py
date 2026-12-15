@@ -72,6 +72,9 @@ class JoyTeleop(Node):
         self.deadman_button = p('deadman_button')     # LB / L1
         # 통신이 끊겨 팔 하드웨어/컨트롤러가 꺼졌을 때 이 버튼으로 다시 켬 (기본 ✕)
         self.recover_button = p('recover_button')
+        # 이 버튼(DualSense 만들기)을 누를 때마다 주행 <-> 팔 모드. 팔 모드일 때만 팔이 움직이고
+        # luco_joy(주행)는 /teleop_mode 를 보고 팔 모드일 때 바퀴를 멈춤 (같은 스틱을 같이 쓰므로)
+        self.mode_button = p('mode_button')
         # 방향키 (game_controller_node 버튼 11~14): 누르고 있는 동안 dpad_speed 로 이동
         self.dpad_up = p('dpad_up')
         self.dpad_down = p('dpad_down')
@@ -140,6 +143,8 @@ class JoyTeleop(Node):
         # 작업 공간 박스를 RViz 에서 볼 수 있게 (MarkerArray 디스플레이 추가, 토픽 ~/workspace)
         self.marker_pub = self.create_publisher(MarkerArray, '~/workspace', latched)
         self.marker_pub.publish(self.workspace_markers())
+        self.mode_pub = self.create_publisher(String, '/teleop_mode', latched)
+        self.set_mode('drive')
         self.gripper = ActionClient(
             self, ParallelGripperCommand, '/gripper_controller/gripper_cmd')
         self.hw_client = self.create_client(
@@ -314,6 +319,11 @@ class JoyTeleop(Node):
         self.deadman_prev = False   # 다음 입력 때 현재 자세에서 다시 시작
         self.get_logger().info('recover: arm is back')
 
+    def set_mode(self, mode):
+        self.mode = mode
+        self.mode_pub.publish(String(data=mode))
+        self.get_logger().info(f'mode: {mode} (만들기 버튼으로 전환)')
+
     def send_gripper(self, position):
         if not self.gripper.server_is_ready():
             self.get_logger().warn('gripper action server not ready')
@@ -330,6 +340,17 @@ class JoyTeleop(Node):
         if age > self.joy_timeout:
             if self.deadman_prev:
                 self.get_logger().warn('/joy timeout, stop')
+            self.deadman_prev = False
+            self.goto = None
+            return
+
+        if self._pressed(self.mode_button):
+            self.set_mode('drive' if self.mode == 'arm' else 'arm')
+        if self.mode != 'arm':
+            # 주행 모드: 팔 입력은 무시. 버튼/트리거 상태만 갱신해서 모드를 바꿀 때 눌림이 튀지 않게
+            self.prev_buttons = list(self.joy.buttons)
+            self._trigger_pressed(self.gripper_close_axis)
+            self._trigger_pressed(self.gripper_open_axis)
             self.deadman_prev = False
             self.goto = None
             return
