@@ -55,7 +55,7 @@
 
   <!-- 그리퍼 손가락 모터. Operating Mode 5 = Current-based Position Control.
        목표 각도(gripper_closed)를 물체보다 안쪽으로 두면 Goal Current 만큼의 일정한 힘으로 쥠.
-       Goal Current 단위 3.36 mA (MX-64 2.0). 150 = 약 0.5 A.
+       Goal Current 단위 3.36 mA (MX-64 2.0). 75 = 약 0.25 A (2026-12-15, 150 에서 낮춤).
        (2026-12-15) 위치 제어(3)로 잠깐 바꿨더니 물체에 닿는 각도가 매번 달라 힘이 들쭉날쭉했고(0~1 A),
        1 A 일 때 팔 전류와 합쳐 통신이 끊겨서 다시 5 로. 300(1 A)·75(0.25 A)·100 도 시험했음 -->
   <xacro:macro name="luco_gripper_dxl" params="name id">
@@ -73,7 +73,7 @@
       <!-- Current Limit(EEPROM)을 먼저 맞춤 (드라이버가 *Limit 항목을 Goal Current 보다 먼저 씀).
            모터를 바꿔 끼우면 낮게 설정된 모터가 있을 수 있어서(예: 200) 항상 기본값 1941 로 씀 -->
       <param name="Current Limit">1941</param>
-      <param name="Goal Current">150</param>
+      <param name="Goal Current">75</param>
     </gpio>
   </xacro:macro>
 
