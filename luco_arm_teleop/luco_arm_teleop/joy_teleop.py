@@ -437,7 +437,9 @@ class JoyTeleop(Node):
         self.target_pub.publish(tgt)
 
     def start_goto(self, name, pose):
-        """정해진 자세로 가는 관절 공간 직선 경로를 미리 검사하고, 괜찮으면 이동 시작."""
+        """정해진 자세로 가는 관절 공간 직선 경로를 미리 검사하고, 괜찮으면 이동 시작.
+        pose 의 nan 관절은 지금 각도를 그대로 둠 (예: 회전축만 돌리는 프리셋)."""
+        pose = np.where(np.isnan(pose), self.q_cmd, pose)
         lo, hi = self.kin.lower, self.kin.upper
         if np.any(pose < lo) or np.any(pose > hi):
             self.get_logger().error(f'{name} {pose.tolist()} is outside joint limits {lo} ~ {hi}')
