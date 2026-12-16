@@ -86,11 +86,10 @@ solver가 "성공"이라고 보고한 해를 **우리 FK로 다시 계산**해�
 | KDL | 기본 | 301 | 301 | 2.6 ms | 57 ms | 0.0001 mm | O / O |
 | pick_ik | rotation_scale 1.0, orientation_threshold 0.01 | 302 | 301 | 13.1 ms | 50 ms | 0.62 mm | O / O |
 | pick_ik | rotation_scale 0.5, orientation_threshold 0.01 | 302 | 301 | 8.1 ms | 24 ms | 0.37 mm | O / O |
-| pick_ik | rotation_scale 0.5, orientation_threshold 0.1 | 302 | 299 | 7.8 ms | 21 ms | 0.41 mm | O / O |
 | KDL | `position_only_ik: true` | 299 | 0 | 5.2 ms | 54 ms | 71 mm | X / X |
 | **DLS** | 시작점 1개 (home) | 175 | 175 | 8.6 ms | 22 ms | 0.02 mm | O / X |
 
-- pick_ik는 `mode: global`, `position_threshold: 0.001`.
+- pick_ik는 `mode: global`, `position_threshold: 0.001` (1 mm), `orientation_threshold: 0.01` (약 0.6도).
 - **KDL 위치만**은 `gripper_base_link` 원점의 위치만 맞추고 방향은 보지 않는다. 원점은 정확히 맞췄다 (오차 중앙값 0.01 mm).
   하지만 4축 팔에서 위치 3개만 정하면 관절 하나가 남아서, 같은 원점에 손목을 여러 각도로 꺾은 해가 무수히 많다.
   KDL은 그중 아무거나 골랐고 pitch가 평균 24도 달랐다. TCP는 원점에서 약 11 cm 떨어져 있어서,
@@ -108,8 +107,7 @@ solver가 "성공"이라고 보고한 해를 **우리 FK로 다시 계산**해�
 | KDL | 0 | **0** | 54 ms (timeout까지 돌고 실패) |
 | TRAC-IK Speed | 0 | **0** | 51 ms |
 | TRAC-IK Distance | 0 | **0** | 51 ms |
-| pick_ik rotation 0.5, orientation 0.01 | 81 | 42 | 40 ms |
-| pick_ik rotation 0.5, orientation 0.1 | 80 | 44 | 39 ms |
+| pick_ik rotation 0.5 | 81 | 42 | 40 ms |
 | pick_ik rotation 1.0 | 77 | 40 | 41 ms |
 | KDL 위치만 | 299 | 1 | 5.0 ms |
 | DLS | (영향 없음, 위 표와 같음) | | |
@@ -146,7 +144,7 @@ pick_ik는 근사해를 내지만, 성공 보고 중 절반쯤만 TCP 1 mm 안�
 - 충돌을 피하는 IK (`avoid_collisions`). 목표에 차체·라이다와 부딪히는 자세도 섞여 있다.
 - 실제 로봇. 모두 노트북 mock(ROS_DOMAIN_ID 88)에서 돌렸다.
 - IKFast.
-- pick_ik 설정은 위 세 가지만 바꿔 봤다.
+- pick_ik는 rotation_scale 0.5와 1.0 두 가지만 시험했다 (orientation_threshold 0.1 = 약 6도는 너무 느슨해서 뺌).
 
 ## 6. 다시 돌리는 법
 
