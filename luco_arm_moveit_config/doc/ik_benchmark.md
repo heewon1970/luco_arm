@@ -81,30 +81,37 @@ solver가 "성공"이라고 보고한 해를 **우리 FK로 다시 계산**해�
 
 | solver | 설정 | 성공 보고 | 정답 | 평균 시간 | 최대 시간 | 위치 오차 중앙값 | grasp / place_lidar |
 |---|---|---|---|---|---|---|---|
-| TRAC-IK | `solve_type: Speed` | 302 | **302** | **0.8 ms** | 4.3 ms | 0.0004 mm | O / O |
-| KDL | 기본 | 302 | **302** | 2.2 ms | 41 ms | 0.0002 mm | O / O |
-| TRAC-IK | `solve_type: Distance` | 302 | **302** | 51 ms | 53 ms | 0.007 mm | O / O |
-| pick_ik | rotation_scale 1.0, orientation_threshold 0.01 | 302 | **302** | 12.8 ms | 48 ms | 0.57 mm | O / O |
-| pick_ik | rotation_scale 0.5, orientation_threshold 0.1 | 302 | 300 | 7.9 ms | 49 ms | 0.37 mm | O / O |
-| pick_ik | rotation_scale 0.5, orientation_threshold 0.01 | 302 | 297 | 6.4 ms | 23 ms | 0.42 mm | O / O |
-| KDL | `position_only_ik: true` | 300 | 1 | 5.0 ms | 57 ms | 76 mm | X / X |
-| **DLS** | 시작점 1개 (home) | 175 | 175 | 7.8 ms | 17 ms | 0.02 mm | O / X |
+| TRAC-IK | `solve_type: Speed` | 302 | **302** | **0.8 ms** | 3.5 ms | 0.0004 mm | O / O |
+| TRAC-IK | `solve_type: Distance` | 302 | **302** | 51 ms | 53 ms | 0.006 mm | O / O |
+| KDL | 기본 | 301 | 301 | 2.6 ms | 57 ms | 0.0001 mm | O / O |
+| pick_ik | rotation_scale 1.0, orientation_threshold 0.01 | 302 | 301 | 13.1 ms | 50 ms | 0.62 mm | O / O |
+| pick_ik | rotation_scale 0.5, orientation_threshold 0.01 | 302 | 301 | 8.1 ms | 24 ms | 0.37 mm | O / O |
+| pick_ik | rotation_scale 0.5, orientation_threshold 0.1 | 302 | 299 | 7.8 ms | 21 ms | 0.41 mm | O / O |
+| KDL | `position_only_ik: true` | 299 | 0 | 5.2 ms | 54 ms | 71 mm | X / X |
+| **DLS** | 시작점 1개 (home) | 175 | 175 | 8.6 ms | 22 ms | 0.02 mm | O / X |
 
 - pick_ik는 `mode: global`, `position_threshold: 0.001`.
-- **KDL 위치만**은 `gripper_base_link` 원점 위치만 맞추고 방향은 무시한다.
-  그런데 채점은 TCP(그리퍼 끝)로 하므로, 방향이 틀리면 TCP가 수 cm 어긋난다. solver 문제가 아니라 맞추는 점이 다른 것이다.
+- **KDL 위치만**은 `gripper_base_link` 원점의 위치만 맞추고 방향은 보지 않는다. 원점은 정확히 맞췄다 (오차 중앙값 0.01 mm).
+  하지만 4축 팔에서 위치 3개만 정하면 관절 하나가 남아서, 같은 원점에 손목을 여러 각도로 꺾은 해가 무수히 많다.
+  KDL은 그중 아무거나 골랐고 pitch가 평균 24도 달랐다. TCP는 원점에서 약 11 cm 떨어져 있어서,
+  pitch가 24도 틀리면 TCP는 수 cm 어긋난다. 그래서 채점(TCP 1 mm, pitch 1도)으로는 0개다.
+  이 팔에서 "위치만" IK를 쓰려면 TCP 위치 하나가 아니라 pitch까지 정해야 해서, 결국 DLS처럼 4개 값을 풀어야 한다.
 - **DLS**는 답이 있어도 시작점에서 먼 목표면 국소 최소에 걸려 실패한다. 실패하면 "실패"라고 정직하게 보고한다.
+- 같은 목표로 두 번 돌리면 1~3개씩 달라진다 (처음 실행: KDL 302, pick_ik 0.5 297).
+  MoveIt solver는 실패하면 timeout 안에서 랜덤 시작점으로 다시 푸는데, 그 난수가 실행마다 달라서다.
+  이 표는 2026-12-16 두 번째 실행 값이다.
 
 ### ±3도 비튼 목표 (302개)
 
 | solver | 성공 보고 | 정답 | 평균 시간 |
 |---|---|---|---|
-| KDL | 0 | **0** | 53 ms (timeout까지 돌고 실패) |
+| KDL | 0 | **0** | 54 ms (timeout까지 돌고 실패) |
 | TRAC-IK Speed | 0 | **0** | 51 ms |
 | TRAC-IK Distance | 0 | **0** | 51 ms |
-| pick_ik rotation 0.5 | 81 | 44 | 41 ms |
-| pick_ik rotation 1.0 | 77 | 42 | 43 ms |
-| KDL 위치만 | 298 | 1 | 6.3 ms |
+| pick_ik rotation 0.5, orientation 0.01 | 81 | 42 | 40 ms |
+| pick_ik rotation 0.5, orientation 0.1 | 80 | 44 | 39 ms |
+| pick_ik rotation 1.0 | 77 | 40 | 41 ms |
+| KDL 위치만 | 299 | 1 | 5.0 ms |
 | DLS | (영향 없음, 위 표와 같음) | | |
 
 6D solver는 만들 수 없는 방향을 정확히 맞추려다 timeout으로 실패한다.
