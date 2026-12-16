@@ -11,7 +11,7 @@
   3. TCP 목표 두 개 (상자 위 grasp_pre_height, 잡는 높이 = 상자 중심 + grasp_height_offset, arm.yaml) -> 해석적 IK (해 전부, 지금 자세에서 가까운 순)
   4. 그리퍼 열기 -> MoveIt 관절 목표로 상자 위 -> 잡는 높이 -> 그리퍼 닫기 (쥐었는지 각도로 확인)
   5. MoveIt: 들기 -> ○ home -> □ place_lidar (팔을 뻗은 채 크게 돌지 않게 home 을 거침)
-     (release_at_place 면 그리퍼를 열고 home 으로)
+     (release_at_place 면 place_drop 만큼 내려가서 그리퍼를 열고, 다시 올라와 home 으로)
   6. 끝나면(성공/실패/취소) box_pose_node inactive, arm_joy_teleop active 로 되돌림
 
 이 노드는 기다리지(블로킹) 않음: 10 Hz tick 마다 job() 제너레이터를 한 칸씩 진행.
@@ -279,8 +279,17 @@ class GraspSupply(Node):
         yield 'place'
         yield from self.move(self.place, 'place_lidar')
         if self.release:
+            # place_lidar 높이까지 와서(팔을 덜 뻗은 채 돌아야 통신이 안 끊김) 그 자리에서 place_drop 만큼 내려가 놓음
+            low = self.kin.task(self.place) - np.array([0.0, 0.0, self.cfg['place_drop'], 0.0])
+            yield 'lower'
+            q_low = yield from self.move_any(by_dist(self.kin.ik_analytic_all(low), self.place), '놓는 높이로')
             yield 'release'
             yield from self.grip(self.cfg['gripper_open'], '그리퍼 열기 (놓기)')
+            # 놓은 자리에서 바로 home 으로 가면 손가락이 상자를 끌어 떨어뜨림 -> 먼저 수직으로 올라옴
+            yield 'retreat'
+            if not np.allclose(q_low, self.place):
+                yield from self.move(self.place, '놓고 올라오기')
+            yield 'return_home'
             yield from self.move(self.home, 'home')
 
 
