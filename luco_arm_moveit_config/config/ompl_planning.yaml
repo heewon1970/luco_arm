@@ -1,0 +1,22 @@
+# OMPL 설정 (MoveItConfigsBuilder 가 이 파일이 있으면 기본값 대신 읽음).
+# Setup Assistant 가 만들지 않아서 직접 추가 (2026-12-16). 팔은 RRTConnect 로 고정:
+# 장애물이 고정이고 목표가 매번 달라서, 한 번 묻고 끝나는 계획기(single-query)가 맞음. 보통 수~수십 ms.
+planning_plugins:
+  - ompl_interface/OMPLPlanner
+request_adapters:
+  - default_planning_request_adapters/ResolveConstraintFrames
+  - default_planning_request_adapters/ValidateWorkspaceBounds
+  - default_planning_request_adapters/CheckStartStateBounds
+  - default_planning_request_adapters/CheckStartStateCollision
+response_adapters:
+  - default_planning_response_adapters/AddTimeOptimalParameterization
+  - default_planning_response_adapters/ValidateSolution
+  - default_planning_response_adapters/DisplayMotionPath
+planner_configs:
+  RRTConnectkConfigDefault:
+    type: geometric::RRTConnect
+    range: 0.0   # 0 = 자동
+arm:
+  default_planner_config: RRTConnectkConfigDefault
+  planner_configs:
+    - RRTConnectkConfigDefault

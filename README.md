@@ -4,8 +4,10 @@ Luco 매니퓰레이터(팔 4축 + 그리퍼, 다이나믹셀) ROS 2 Jazzy 패�
 
 | 패키지 | 내용 |
 |---|---|
-| `luco_arm_common` | 텔레옵과 플래너가 같이 쓰는 팔 기구학(FK, 수치 IK)과 작업 공간 제한 |
-| `luco_arm_teleop` | 게임패드로 끝점(x, y, z, 접근 각도)을 조종하는 텔레옵 (수치 IK) | — 비상용
+| `luco_arm_common` | 팔 공통: 설정 `config/arm.yaml`(기구학, 관절 한계, 그리퍼, 프리셋 자세, 작업 공간), 기구학(FK, 수치 IK, 해석적 IK), 중력 토크, 작업 공간 제한 |
+| `luco_arm_teleop` | 게임패드로 끝점(x, y, z, 접근 각도)을 조종하는 텔레옵 (수치 IK). 라이프사이클 노드 |
+| `luco_arm_grasp` | 구호물품 상자 자동 파지 `grasp_supply` (Task Planner 의 GRASP_SUPPLY 단계), 상자 좌표 확인 도구 `box_target` |
+| `luco_arm_moveit_config` | MoveIt 2 설정 (계획기 RRTConnect) |
 
 팔 bringup 은 **팀 `luco_bringup`** 의 `luco.launch.py` 에 들어 있다 (2026-12-15 `luco_arm_bringup` 에서 옮김).
 팔 ros2_control 은 바퀴 것 옆 `luco_description/ros2_control/luco_arm.ros2_control.xacro`
@@ -13,10 +15,10 @@ Luco 매니퓰레이터(팔 4축 + 그리퍼, 다이나믹셀) ROS 2 Jazzy 패�
 로봇 모델은 **팀 `luco_description`** 을 쓴다. 둘 다 이 저장소에는 없고 같은 워크스페이스에 있어야 한다.
 
 - `luco_description` 의 관절 한계는 모터 범위와 달라서(arm_joint1 continuous 등),
-  텔레옵은 `joy_teleop.yaml` 의 `joint_lower/upper` 로 따로 제한한다.
+  팔 노드들은 `luco_arm_common/config/arm.yaml` 의 `joint_lower/upper` 로 따로 제한한다.
 - 2026-12-04 새 CAD 반영: 팔 아래 10 mm 스페이서(`arm_spacer_link`), 손목 roll(`arm_joint5`) 없음
-  (그리퍼 베이스가 `arm_link4` 에 고정), 팔 관절 축이 약 1.76도 기울어짐.
-  텔레옵의 `tcp_offset`, `approach_axis`, 작업 공간 박스를 여기에 맞춰 고침.
+  (그리퍼 베이스가 `arm_link4` 에 고정). CAD 에서는 팔 평면이 약 1.76도 돌아가 있지만 실제 팔은 일자라서
+  `luco_description` 의 `arm_yaw_fix` 로 바로잡음 (2026-12-16).
 - 그리퍼는 `gripper_left_joint1` 하나만 구동 관절이다. 오른쪽 손가락(`gripper_right_joint1`)은
   `luco_description` 에서 왼쪽의 mimic(x -1)이라 RViz 에서 양쪽이 같이 움직인다.
   실제 모터는 transmission 행렬로 양쪽(ID 5, 6) 다 움직임.
@@ -83,7 +85,7 @@ ros2 launch luco_bringup luco.launch.py
 | `use_mock` | false | 바퀴(와 기본으로 팔도) mock |
 | `use_mock_arm` | `use_mock` 값 | 팔만 따로 mock/실물 (예: 바퀴 실물 + 팔 mock) |
 | `arm_port` | `/dev/mani_luco` | U2D2 포트 |
-| `go_home` | true | 팔 컨트롤러가 켜지면 6 초 동안 ○ home 자세(텔레옵 yaml 의 `home` 프리셋)로 |
+| `go_home` | true | 팔 컨트롤러가 켜지면 6 초 동안 ○ home 자세(`arm.yaml` 의 `home` 프리셋)로 |
 | `with_rviz` | false | RViz |
 
 모두 mock, 팔만 볼 때 (주행/카메라 끄기):
@@ -132,11 +134,36 @@ ros2 launch luco_arm_teleop joy_teleop.launch.py
 버튼을 누르고 있을 필요 없이 바로 움직인다. 프리셋 이동 중에 방향키나 스틱을 움직이면 그 자리에서 멈춘다.
 L1 을 누르고 있는 동안만 움직이게 하려면 `use_deadman: true`.
 
-매핑과 속도는 `luco_arm_teleop/config/joy_teleop.yaml` 에서 바꾼다. 프리셋은 `preset_buttons`, `preset_names`, `preset_poses` 에 하나씩 더 넣으면 추가된다.
+매핑과 속도는 `luco_arm_teleop/config/joy_teleop.yaml`, 프리셋 자세는 `luco_arm_common/config/arm.yaml` 에서 바꾼다.
+프리셋을 추가하려면 `arm.yaml` 의 `preset_names`, `preset_poses` 와 `joy_teleop.yaml` 의 `preset_buttons` 에 같은 순서로 하나씩 넣는다.
+
+텔레옵은 라이프사이클 노드다 (팀 규칙). `autostart: true` 라 뜨자마자 active 이고,
+자동 파지처럼 다른 노드가 팔을 쓰는 동안은 그 노드가 inactive 로 바꿔 패드 입력을 막는다.
+
+```bash
+ros2 lifecycle get /arm_joy_teleop
+ros2 lifecycle set /arm_joy_teleop deactivate   # 조종 정지 (팔은 그 자세 유지)
+ros2 lifecycle set /arm_joy_teleop activate
+```
+
+### 자동 파지 (`luco_arm_grasp`)
+
+```bash
+ros2 launch luco_arm_moveit_config move_group.launch.py   # MoveIt
+ros2 run luco_arm_grasp grasp_supply                      # 단계 노드 (Task Planner 가 start 를 부름)
+ros2 service call /arm/grasp_supply/start std_srvs/srv/Trigger   # 손으로 시작
+ros2 run luco_arm_grasp box_target                        # 팔은 안 움직이고 상자 좌표와 IK 만 확인
+```
+
+`grasp_supply` 순서: `box_pose_node` activate + 텔레옵 deactivate → 상자 좌표(base_link) → `arm_base_link` →
+해석적 IK → 그리퍼 열기 → MoveIt 으로 상자 위 → 잡는 높이 → 닫기 → 들기 → ○ home → □ place_lidar → 노드 상태 되돌림.
+상태는 `/arm/grasp_supply/status` (`running: <단계>`, `succeeded`, `failed: <이유>`).
+노드 켜고 끄기는 팀 `lane_nav` 의 `LifecycleGroup` 을 쓴다.
 
 ### 작업 공간 제한
 
-텔레옵은 MoveIt 없이 간단한 박스로 충돌을 막는다 (`arm_base_link` 기준).
+텔레옵은 MoveIt 없이 간단한 박스로 충돌을 막는다 (`arm_base_link` 기준, 값은 `arm.yaml`).
+자동 파지는 MoveIt 이 URDF 충돌 모양(본체 박스, 라이다 케이스 13 x 13 cm 박스 등)으로 막는다.
 
 - **허용 박스** (`workspace_min/max`): TCP 가 바닥이나 최대 범위를 넘지 않게
 - **금지 박스** (`keep_out_boxes`): 팔꿈치, 손목, 그리퍼 몸체, TCP 가 본체/라이다/카메라 마스트에 들어가지 않게

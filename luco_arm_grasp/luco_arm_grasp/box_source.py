@@ -1,0 +1,31 @@
+"""lucoCV box_pose_node 의 상자 자세(GetBoxPose 응답)를 팔 좌표계(arm_base_link)로 바꿈."""
+import numpy as np
+from rclpy.duration import Duration
+from rclpy.time import Time
+
+
+def _quat_to_rot(q):
+    x, y, z, w = q.x, q.y, q.z, q.w
+    return np.array([
+        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+    ])
+
+
+def to_arm(tf, r, arm_frame, timeout=0.0):
+    """GetBoxPose 응답 -> 팔 좌표계. timeout 0 이면 기다리지 않음 (TF 가 없으면 ok=False).
+    반환: dict(ok, message, frame, center_base, center_arm[x,y,z], th_arm, size, box)"""
+    b = r.box
+    frame = r.header.frame_id
+    try:
+        t = tf.lookup_transform(arm_frame, frame, Time(), timeout=Duration(seconds=timeout))
+    except Exception as e:  # noqa: BLE001  (tf2 예외 종류가 여러 개)
+        return dict(ok=False, message=f'TF {frame} -> {arm_frame} 없음: {e}')
+    rot = _quat_to_rot(t.transform.rotation)
+    trans = np.array([t.transform.translation.x, t.transform.translation.y, t.transform.translation.z])
+    c_base = np.array([b.x, b.y, b.z])
+    heading = rot @ np.array([np.cos(b.th), np.sin(b.th), 0.0])     # 상자 yaw 도 같은 변환으로
+    return dict(ok=True, message=r.message, frame=frame, center_base=c_base,
+                center_arm=rot @ c_base + trans, th_arm=float(np.arctan2(heading[1], heading[0])),
+                size=np.array([b.size.x, b.size.y, b.size.z]), box=b)
