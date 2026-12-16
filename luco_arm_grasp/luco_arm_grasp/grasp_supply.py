@@ -167,9 +167,21 @@ class GraspSupply(Node):
         return np.array([self.js[j] for j in self.cfg['arm_joints']])
 
     # ---------------- 동작 ----------------
+    def settle(self, tol=0.003, ticks=3, timeout=3.0):
+        """팔이 멈출 때까지 기다림 (0.1 s 마다 관절 변화가 tol 이하가 ticks 번 연속). 시간이 넘으면 그냥 진행.
+        이전 이동이 '끝'으로 보고돼도 실제 팔은 뒤처져 따라오는 중일 수 있음 (속도 0.5 에서 최대 0.2 rad).
+        그때 다음 계획을 하면 MoveIt 이 '시작점이 지금 자세와 0.01 rad 넘게 다름'(-4)으로 실행을 거부함."""
+        t0, still, prev = time.monotonic(), 0, self.q_now()
+        while still < ticks and time.monotonic() - t0 < timeout:
+            yield None
+            q = self.q_now()
+            still = still + 1 if np.max(np.abs(q - prev)) <= tol else 0
+            prev = q
+
     def move(self, q, what):
         """MoveIt 관절 목표로 계획 + 실행."""
         yield from self.wait(self.move_group.server_is_ready, 'MoveIt(/move_action) 연결', 5.0)
+        yield from self.settle()
         goal = MoveGroup.Goal()
         r = goal.request
         r.group_name = 'arm'
