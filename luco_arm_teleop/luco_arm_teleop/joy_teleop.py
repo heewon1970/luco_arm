@@ -24,6 +24,7 @@ from control_msgs.msg import JointTrajectoryControllerState
 from controller_manager_msgs.srv import SetHardwareComponentState, SwitchController
 from geometry_msgs.msg import PointStamped
 from lifecycle_msgs.msg import State
+from lifecycle_msgs.srv import GetState
 from rclpy.action import ActionClient
 from rclpy.duration import Duration
 from rcl_interfaces.msg import ParameterDescriptor
@@ -147,8 +148,10 @@ class JoyTeleop(Node):
         self.hw_client = self.create_client(
             SetHardwareComponentState, '/controller_manager/set_hardware_component_state')
         self.switch_client = self.create_client(SwitchController, '/controller_manager/switch_controller')
+        # 팔 전원 노드(luco_arm_grasp 의 arm_hardware). 꺼 둔 동안(주행 중 U2D2 를 팬이 씀)에는 ✕ 로 다시 켜지 않음
+        self.power_client = self.create_client(GetState, '/arm_hardware/get_state')
         self.handles += [self.traj_pub, self.target_pub, self.marker_pub, self.gripper,
-                         self.hw_client, self.switch_client]
+                         self.hw_client, self.switch_client, self.power_client]
         self.get_logger().info('configured, waiting for /robot_description and /joint_states ...')
         return TransitionCallbackReturn.SUCCESS
 
@@ -312,6 +315,21 @@ class JoyTeleop(Node):
             return
         self.recovering = True
         self.goto = None
+        if self.power_client.service_is_ready():
+            self.power_client.call_async(GetState.Request()).add_done_callback(self._on_power_state)
+        else:
+            self._reactivate()   # arm_hardware 노드가 없으면 예전처럼 바로 다시 켬
+
+    def _on_power_state(self, fut):
+        res = fut.result()
+        if res is not None and res.current_state.id != State.PRIMARY_STATE_ACTIVE:
+            self.recovering = False
+            self.get_logger().warn(f'recover: 팔 전원이 꺼져 있음 (arm_hardware {res.current_state.label}). '
+                                   '주행 중에는 U2D2 를 팬이 쓰므로 ✕ 로 켜지 않음')
+            return
+        self._reactivate()
+
+    def _reactivate(self):
         self.get_logger().info('recover: reactivating LucoArmSystem ...')
         req = SetHardwareComponentState.Request()
         req.name = 'LucoArmSystem'

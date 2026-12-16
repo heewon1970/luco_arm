@@ -11,7 +11,6 @@ import time
 import numpy as np
 import rclpy
 from geometry_msgs.msg import Point
-from lane_nav.lifecycle_group import LifecycleGroup
 from luco_interfaces.srv import GetBoxPose
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import JointState
@@ -20,6 +19,7 @@ from tf2_ros import Buffer, TransformListener
 from visualization_msgs.msg import Marker, MarkerArray
 
 from luco_arm_common import arm_config
+from luco_arm_common.lifecycle_group import LifecycleGroup
 from luco_arm_grasp.box_source import to_arm
 
 
@@ -48,7 +48,7 @@ def main():
     tf = Buffer()
     TransformListener(tf, node)
     client = node.create_client(GetBoxPose, '/box_pose_node/get_pose')
-    lc = LifecycleGroup(node, ['box_pose_node'])     # 팀 lane_nav 도우미 (grasp_supply 와 같은 방식)
+    lc = LifecycleGroup(node, ['box_pose_node'])     # luco_arm_common 의 라이프사이클 도우미 (grasp_supply 와 같은 방식)
 
     def spin_until(cond, timeout):
         t0 = time.monotonic()

@@ -8,6 +8,8 @@
   <license>Apache-2.0</license>
 
   <exec_depend>rclpy</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>luco_arm_moveit_config</exec_depend>
   <exec_depend>tf2_ros</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
@@ -15,7 +17,6 @@
   <exec_depend>lifecycle_msgs</exec_depend>
   <exec_depend>visualization_msgs</exec_depend>
   <exec_depend>luco_interfaces</exec_depend>
-  <exec_depend>lane_nav</exec_depend>
   <exec_depend>moveit_msgs</exec_depend>
   <exec_depend>control_msgs</exec_depend>
   <exec_depend>std_srvs</exec_depend>

@@ -11,12 +11,8 @@ tcp_offset: [-0.1047, 0.0189, 0.031]  # gripper_base_link 기준 손가락 사�
 # 손가락이 뻗은 방향 (gripper_base_link 기준). CAD 의 gripper_base_link 프레임이 팔 평면보다 1.76도 돌아가 있어서
 # -x 에서 그만큼 기울인 값 = 팔 평면 안의 방향 (URDF arm_yaw_fix 로 팔을 일자로 고친 뒤에도 같은 값)
 approach_axis: [-0.99953, 0.030664, 0.0]
-# 움직이는 관절과 한계 [rad]. URDF(luco_description) 의 한계 대신 이 값을 씀.
-# 2026-12-14 모터 Position Limit 기준 (영점 재설정): 2 = 0~180도, 3 = 0~135.5도(2.365 rad), 4 = ±90도.
-# 모터 한계에 딱 붙지 않게 약간 안쪽으로. 3.10 = 모터 값 4069 (0 rad = 2048)
+# 움직이는 관절. 관절 한계는 URDF(luco_description 의 <limit>) 하나에서 읽음 (MoveIt 과 같은 값)
 arm_joints: [arm_joint1, arm_joint2, arm_joint3, arm_joint4]
-joint_lower: [-3.10, 0.0, 0.0, -1.55]
-joint_upper: [3.10, 3.10, 2.33, 1.55]
 
 # ---- 그리퍼 (/gripper_controller/gripper_cmd, ParallelGripperCommand) ----
 gripper_joint: gripper_left_joint1

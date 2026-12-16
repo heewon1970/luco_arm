@@ -15,7 +15,7 @@ Luco 매니퓰레이터(팔 4축 + 그리퍼, 다이나믹셀) ROS 2 Jazzy 패�
 로봇 모델은 **팀 `luco_description`** 을 쓴다. 둘 다 이 저장소에는 없고 같은 워크스페이스에 있어야 한다.
 
 - `luco_description` 의 관절 한계는 모터 범위와 달라서(arm_joint1 continuous 등),
-  팔 노드들은 `luco_arm_common/config/arm.yaml` 의 `joint_lower/upper` 로 따로 제한한다.
+  모터 범위에 맞춘 관절 한계는 `luco_description` URDF 의 `<limit>` 에 넣었고, 팔 노드와 MoveIt 이 모두 그 값을 쓴다.
 - 2026-12-04 새 CAD 반영: 팔 아래 10 mm 스페이서(`arm_spacer_link`), 손목 roll(`arm_joint5`) 없음
   (그리퍼 베이스가 `arm_link4` 에 고정). CAD 에서는 팔 평면이 약 1.76도 돌아가 있지만 실제 팔은 일자라서
   `luco_description` 의 `arm_yaw_fix` 로 바로잡음 (2026-12-16).
@@ -39,7 +39,7 @@ Luco 매니퓰레이터(팔 4축 + 그리퍼, 다이나믹셀) ROS 2 Jazzy 패�
 - 0 rad = 모터 값 2048. 조립 후 Homing Offset 으로 URDF 0 rad 자세가 2048 이 되게 맞출 것
 - 모터 Position Limit (2026-12-14 영점 재설정 후, `luco_arm.ros2_control.xacro` 에서 시작할 때마다 씀):
   ID 1 = 0~4095 (±180도), ID 2 = 2048~4095 (0~180도), ID 3 = 2048~3590 (0~135.5도), ID 4 = 1024~3072 (±90도).
-  Wizard 로 한계를 바꾸면 xacro 의 `min_pos` / `max_pos` 와 `joy_teleop.yaml` 의 `joint_lower/upper` 도 같이 바꿀 것
+  Wizard 로 한계를 바꾸면 xacro 의 `min_pos` / `max_pos` 와 URDF(`luco_description`) 의 팔 관절 `<limit>` 도 같이 바꿀 것
 
 ## 설치
 
@@ -158,7 +158,7 @@ ros2 run luco_arm_grasp box_target                        # 팔은 안 움직이
 `grasp_supply` 순서: `box_pose_node` activate + 텔레옵 deactivate → 상자 좌표(base_link) → `arm_base_link` →
 해석적 IK → 그리퍼 열기 → MoveIt 으로 상자 위 → 잡는 높이 → 닫기 → 들기 → ○ home → □ place_lidar → 노드 상태 되돌림.
 상태는 `/arm/grasp_supply/status` (`running: <단계>`, `succeeded`, `failed: <이유>`).
-노드 켜고 끄기는 팀 `lane_nav` 의 `LifecycleGroup` 을 쓴다.
+노드 켜고 끄기는 `luco_arm_common.lifecycle_group.LifecycleGroup` 을 쓴다 (팀 lane_nav 것의 복사본).
 
 ### 작업 공간 제한
 

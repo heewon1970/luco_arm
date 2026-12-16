@@ -13,8 +13,9 @@ def load():
 
 
 def kinematics(cfg, urdf):
+    # 관절 한계는 URDF 의 <limit> (MoveIt 과 같은 값). arm.yaml 에 따로 두지 않음
     return ArmKinematics(urdf, cfg['base_link'], cfg['tip_link'], cfg['tcp_offset'], cfg['approach_axis'],
-                         cfg['arm_joints'], cfg['joint_lower'], cfg['joint_upper'])
+                         cfg['arm_joints'])
 
 
 def workspace(cfg):

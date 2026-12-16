@@ -22,7 +22,6 @@ import numpy as np
 import rclpy
 from rclpy.time import Time
 from control_msgs.action import ParallelGripperCommand
-from lane_nav.lifecycle_group import LifecycleGroup
 from luco_interfaces.srv import GetBoxPose
 from moveit_msgs.action import MoveGroup
 from moveit_msgs.msg import Constraints, JointConstraint, MoveItErrorCodes
@@ -35,6 +34,7 @@ from std_srvs.srv import Trigger
 from tf2_ros import Buffer, TransformListener
 
 from luco_arm_common import arm_config
+from luco_arm_common.lifecycle_group import LifecycleGroup
 from luco_arm_grasp.box_source import to_arm
 
 
@@ -81,7 +81,7 @@ class GraspSupply(Node):
         self.gripper = ActionClient(self, ParallelGripperCommand, '/gripper_controller/gripper_cmd')
         self.tf = Buffer()
         self.tf_listener = TransformListener(self.tf, self)
-        # 팀 lane_nav 의 라이프사이클 도우미. 상자 추정은 처음엔 inactive(configure 까지), 텔레옵은 active 유지
+        # 라이프사이클 도우미 (lane_nav 것을 luco_arm_common 에 복사). 상자 추정은 처음엔 inactive(configure 까지), 텔레옵은 active 유지
         self.lc_box = LifecycleGroup(self, box_nodes if self.box_mode == 'camera' else [])
         self.lc_teleop = LifecycleGroup(self, teleop_nodes)
         self.lc_teleop.set_target('active')
