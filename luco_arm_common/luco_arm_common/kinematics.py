@@ -175,3 +175,104 @@ class ArmKinematics:
         e = np.asarray(target, dtype=float) - self.task(q)
         e[3] = _wrap(e[3])
         return q, bool(np.linalg.norm(e[:3]) < tol_pos and abs(e[3]) < tol_pitch)
+
+    # ---------------- 해석적 IK ----------------
+    # 관절1 = 수직축 회전, 관절 2~4 = 서로 평행한 축 -> 관절1 이 정한 평면 안의 3관절 문제.
+    # 링크 길이, 꺾임 각도, 관절 부호는 손으로 적지 않고 URDF(q = 0 자세)에서 계산함.
+
+    def _planar(self):
+        """q = 0 에서 평면 상수 계산 (처음 한 번)."""
+        if getattr(self, '_pl', None) is not None:
+            return self._pl
+        q0 = np.zeros(4)
+        pos, axes = [], []             # 움직이는 관절 4개의 위치, 축 (base 기준)
+        t = np.eye(4)
+        for origin, axis, _ in self._chain:
+            t = t @ origin
+            if axis is not None:
+                pos.append(t[:3, 3].copy())
+                axes.append(t[:3, :3] @ (axis / np.linalg.norm(axis)))
+        z = np.array([0.0, 0.0, 1.0])
+        if abs(abs(axes[0] @ z) - 1.0) > 1e-6:
+            raise ValueError('analytic IK needs joint 1 to rotate about the vertical axis')
+        if any(np.linalg.norm(np.cross(axes[1], a)) > 1e-6 for a in axes[2:]) or abs(axes[1] @ z) > 1e-6:
+            raise ValueError('analytic IK needs horizontal, parallel axes for joints 2-4')
+        n0 = np.cross(axes[1], z)
+        n0 /= np.linalg.norm(n0)       # 평면의 수평 방향 (q1 = 0)
+        m0 = np.cross(z, n0)           # 평면에 수직인 수평 방향
+        nrm = np.cross(n0, z)          # 평면 각도는 n0 -> z 쪽이 + (이 축 기준 반시계)
+        o = pos[0]                     # 관절1 축 위의 점
+        t_tip = self.tip_transform(q0)
+        tcp = t_tip[:3, :3] @ self._tcp + t_tip[:3, 3]
+        app = t_tip[:3, :3] @ self._approach
+        uv = lambda v: np.array([v @ n0, v[2]])               # 방향 벡터 -> 평면 (u, h)
+        ang = lambda v: np.arctan2(*uv(v)[::-1])
+        v2, v3, v4 = pos[2] - pos[1], pos[3] - pos[2], tcp - pos[3]
+        self._pl = dict(
+            # e: TCP 가 관절1 축에서 옆(m0)으로 비켜 있는 거리. 관절 2~4 가 돌아도 변하지 않음
+            # (관절 원점은 각자 축 위 아무 점이라 옆 위치가 달라도 상관없음 -> u, h 만 씀)
+            o=o[:2], n_ang=np.arctan2(n0[1], n0[0]), c1=np.sign(axes[0] @ z), e=(tcp - o) @ m0,
+            p2=np.array([(pos[1] - o) @ n0, pos[1][2]]),
+            c=np.array([np.sign(a @ nrm) for a in axes[1:]]),         # 관절 2~4 부호
+            L=np.array([np.linalg.norm(uv(v)) for v in (v2, v3, v4)]),
+            A=np.array([ang(v2), ang(v3), ang(v4)]), B=ang(app),
+            al=app @ m0)               # 접근 방향 중 평면 밖(옆) 성분. 관절 2~4 가 돌아도 변하지 않음
+        return self._pl
+
+    def _into_limits(self, q):
+        """각 관절을 2pi 단위로 옮겨 한계 안에 넣음. 안 되면 None."""
+        q = np.array(q, dtype=float)
+        for i in range(4):
+            k = np.ceil((self.lower[i] - q[i]) / (2 * np.pi))
+            q[i] += 2 * np.pi * k
+            if q[i] > self.upper[i] + 1e-9:
+                return None
+        return q
+
+    def ik_analytic_all(self, target, tol_pos=1e-4, tol_pitch=1e-3):
+        """해석적 IK: [x, y, z, pitch] 에 맞는 관절 한계 안의 해 전부 (최대 8개:
+        관절1 정면/뒤로 넘김 x 접근 방향 2가지 x 팔꿈치 위/아래). FK 로 다시 확인한 해만 돌려줌."""
+        P = self._planar()
+        x, y, zt, phi = (float(v) for v in target)
+        v = np.array([x, y]) - P['o']
+        rho2 = v @ v - P['e'] ** 2
+        if rho2 < 0:
+            return []
+        L2, L3, L4 = P['L']
+        c2, c3, c4 = P['c']
+        A2, A3, A4 = P['A']
+        sols = []
+        for U in (np.sqrt(rho2), -np.sqrt(rho2)):
+            q1 = (np.arctan2(v[1], v[0]) - np.arctan2(P['e'], U) - P['n_ang']) / P['c1']
+            # pitch = atan2(-ah, sqrt(au^2 + al^2)) (task() 와 같음) -> ah = -sin(phi), au = +-sqrt(cos^2 - al^2)
+            # 평면 각도로 바깥쪽 / 안쪽을 보는 두 가지 (al = 0 이면 -phi, pi + phi)
+            au2 = np.cos(phi) ** 2 - P['al'] ** 2
+            if au2 < 0:
+                continue
+            for beta in (np.arctan2(-np.sin(phi), np.sqrt(au2)), np.arctan2(-np.sin(phi), -np.sqrt(au2))):
+                S = beta - P['B']                       # = c2 q2 + c3 q3 + c4 q4
+                a4 = A4 + S
+                d = np.array([U, zt]) - L4 * np.array([np.cos(a4), np.sin(a4)]) - P['p2']
+                D = (d @ d - L2 ** 2 - L3 ** 2) / (2 * L2 * L3)
+                if abs(D) > 1 + 1e-12:
+                    continue
+                for delta in (np.arccos(np.clip(D, -1, 1)), -np.arccos(np.clip(D, -1, 1))):
+                    a2 = np.arctan2(d[1], d[0]) - np.arctan2(L3 * np.sin(delta), L2 + L3 * np.cos(delta))
+                    q2 = (a2 - A2) / c2
+                    q3 = (a2 + delta - A3 - c2 * q2) / c3
+                    q4 = (S - c2 * q2 - c3 * q3) / c4
+                    q = self._into_limits([q1, q2, q3, q4])
+                    if q is None:
+                        continue
+                    err = self.task(q) - np.array([x, y, zt, phi])
+                    if (np.linalg.norm(err[:3]) < tol_pos and abs(_wrap(err[3])) < tol_pitch
+                            and not any(np.allclose(q, s, atol=1e-6) for s in sols)):
+                        sols.append(q)
+        return sols
+
+    def ik_analytic(self, target, q_ref):
+        """해석적 IK 중 q_ref 에서 관절이 가장 덜 움직이는 해 (|dq| 합). 반환: (q, 성공 여부), ik() 와 같은 형식."""
+        sols = self.ik_analytic_all(target)
+        if not sols:
+            return np.array(q_ref, dtype=float), False
+        return min(sols, key=lambda q: np.abs(q - np.asarray(q_ref, dtype=float)).sum()), True
