@@ -10,6 +10,12 @@
 - ✕: 통신이 끊겨 팔이 꺼졌을 때 하드웨어와 컨트롤러를 다시 켬
 - 프리셋 자세: 버튼 (기본 ○ = 초기 위치, △ = 파지 자세) -> 천천히 이동
   (방향키/스틱을 움직이면 그 자리에서 멈추고 직접 조종). preset_* 파라미터로 몇 개든 추가 가능
+
+라이프사이클 노드 (팀 규칙: 상태 전환을 configure / activate / deactivate 로 통일).
+  configure  : 토픽·서비스 연결 (URDF 를 받아 IK 준비)
+  activate   : 30 Hz 조종 루프 시작 (/arm_joy 입력을 팔에 반영)
+  deactivate : 루프 정지, 프리셋 이동 취소. 팔은 마지막 명령 자세를 그대로 유지 (자동 파지 등이 팔을 쓰는 동안)
+  autostart: true 면 뜨자마자 active (bringup 이 따로 activate 하지 않아도 됨)
 """
 import numpy as np
 import rclpy
@@ -21,41 +27,32 @@ from lifecycle_msgs.msg import State
 from rclpy.action import ActionClient
 from rclpy.duration import Duration
 from rcl_interfaces.msg import ParameterDescriptor
-from rclpy.node import Node
+from rclpy.lifecycle import Node, TransitionCallbackReturn
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import Joy, JointState
 from std_msgs.msg import String
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 from visualization_msgs.msg import Marker, MarkerArray
 
-from luco_arm_teleop.gravity import GravityModel
-from luco_arm_common.kinematics import ArmKinematics
-from luco_arm_common.workspace import Workspace
+from luco_arm_common import arm_config
+from luco_arm_common.gravity import GravityModel
 
 
 class JoyTeleop(Node):
 
     def __init__(self):
         super().__init__('arm_joy_teleop')
-        # 모든 값은 config/joy_teleop.yaml 에서만 정함 (코드에 기본값을 두면 yaml 과 어긋나서 헷갈림).
+        # 조종 값은 config/joy_teleop.yaml 에서만 정함 (코드에 기본값을 두면 yaml 과 어긋나서 헷갈림).
         # yaml 에 빠진 값이 있으면 바로 에러. launch 로 실행할 것 (ros2 launch luco_arm_teleop joy_teleop.launch.py)
+        # 팔 자체의 값(기구학, 한계, 그리퍼, 프리셋 자세, 작업 공간)은 luco_arm_common/config/arm.yaml (자동 파지와 같이 씀)
         def p(name):
             v = self.declare_parameter(name, descriptor=ParameterDescriptor(dynamic_typing=True)).value
             if v is None:
                 raise ValueError(f"'{name}' is missing in joy_teleop.yaml")
             return v
 
-        # 기구학
-        self.base_link = p('base_link')
-        self.tip_link = p('tip_link')
-        self.tcp_offset = list(p('tcp_offset'))
-        self.approach_axis = list(p('approach_axis'))
-        # 움직이는 관절과 그 한계. URDF 의 한계(팀 luco_description 은 arm_joint1 continuous,
-        # arm_joint3 0~180도)는 모터 Position Control 범위(0~4095 = -pi~pi 근처)와 달라서 여기서 따로 정함.
-        # 체인 위에 다른 회전 관절이 있으면 0 rad 고정으로 계산 (새 CAD 에는 없음)
-        self.arm_joints = list(p('arm_joints'))
-        self.joint_lower = list(p('joint_lower'))
-        self.joint_upper = list(p('joint_upper'))
+        self.arm = arm_config.load()
+        self.base_link = self.arm['base_link']
         # 속도와 주기
         self.rate = p('rate')
         self.linear_speed = p('linear_speed')      # m/s (스틱 끝까지)
@@ -89,16 +86,12 @@ class JoyTeleop(Node):
         # 그리퍼: 트리거 버튼을 누르는 순간 한 번 명령
         self.gripper_close_button = p('gripper_close_button')   # R2
         self.gripper_open_button = p('gripper_open_button')     # L2
-        self.gripper_closed = p('gripper_closed')
-        self.gripper_open = p('gripper_open')
-        # 프리셋 자세: L1 을 누른 채 preset_buttons[i] 를 누르면 preset_poses 의 i 번째(관절 4개)로 이동
-        self.preset_buttons = list(p('preset_buttons'))            # ○, △
-        self.preset_names = list(p('preset_names'))
-        flat = list(p('preset_poses'))
-        if len(flat) != 4 * len(self.preset_buttons) or len(self.preset_names) != len(self.preset_buttons):
-            raise ValueError('preset_buttons / preset_names / preset_poses(4 per preset) lengths do not match')
-        self.presets = [(b, n, np.array(flat[4 * k:4 * k + 4], dtype=float))
-                        for k, (b, n) in enumerate(zip(self.preset_buttons, self.preset_names))]
+        # 프리셋: preset_buttons[i] 를 누르면 arm.yaml 의 preset_names[i] 자세로 이동
+        buttons = list(p('preset_buttons'))
+        poses = arm_config.presets(self.arm)
+        if len(buttons) != len(poses):
+            raise ValueError(f'preset_buttons ({len(buttons)}) must match arm.yaml preset_names ({len(poses)})')
+        self.presets = [(b, n, q) for b, (n, q) in zip(buttons, poses.items())]
         self.ready_speed = p('preset_speed')  # 프리셋 자세로 갈 때 속도 (rad/s, 가장 많이 도는 관절 기준)
         # 관절1 을 이만큼 넘게 돌리는 프리셋은 via_pose(○ home)를 먼저 들렀다가 감 (팔을 뻗은 채 돌면 관절2 가 한계 전류)
         self.via_rotate_min = p('via_rotate_min')                           # rad, 0 이하 = 끔
@@ -109,12 +102,10 @@ class JoyTeleop(Node):
         self.grav_gain = p('gravity_comp_gain')                 # rad / (N*m)
         self.grav_scale = np.array(p('gravity_comp_scale'), dtype=float)
         self.grav_max = p('gravity_comp_max')                  # rad, 관절마다 보정 상한
-        # 작업 공간 제한 (arm_base_link 기준). 값 설명은 joy_teleop.yaml 참고
-        self.workspace = Workspace(
-            list(p('workspace_min')),
-            list(p('workspace_max')),
-            list(p('keep_out_boxes')))
-        self.check_links = list(p('keep_out_check_links'))
+        # 작업 공간 제한 (arm_base_link 기준). 값 설명은 arm.yaml 참고
+        self.workspace = arm_config.workspace(self.arm)
+        self.check_links = list(self.arm['keep_out_check_links'])
+        autostart = p('autostart')
 
         self.kin = None
         self.grav = None
@@ -128,41 +119,75 @@ class JoyTeleop(Node):
         self.prev_buttons = []
         self.deadman_prev = False
         self.goto = None            # 정해진 자세로 이동 중이면 (이름, 관절각, 다음에 갈 관절각 목록)
-
-        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-        self.create_subscription(String, '/robot_description', self.on_description, latched)
-        self.create_subscription(JointState, '/joint_states', self.on_joint_states, 10)
-        # 조이스틱은 luco_joy 만 읽음. 만들기 버튼으로 팔 모드가 되면 luco_joy 가 /arm_joy 로 넘겨 주고 /teleop_mode 를 바꿈
         self.mode = 'drive'
-        self.create_subscription(Joy, '/arm_joy', self.on_joy, 10)
-        self.create_subscription(String, '/teleop_mode', self.on_mode, latched)
-        self.create_subscription(
-            JointTrajectoryControllerState, '/arm_controller/controller_state', self.on_ctrl_state, 10)
-        self.traj_pub = self.create_publisher(
-            JointTrajectory, '/arm_controller/joint_trajectory', 10)
+        self.recovering = False
+        self.timer = None
+        self.handles = []           # configure 에서 만든 구독/발행/클라이언트 (cleanup 에서 정리)
+        if autostart and self.trigger_configure() == TransitionCallbackReturn.SUCCESS:
+            self.trigger_activate()
+
+    # ---------------- 라이프사이클 ----------------
+    def on_configure(self, state):
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        sub = self.create_subscription
+        self.handles = [
+            sub(String, '/robot_description', self.on_description, latched),
+            sub(JointState, '/joint_states', self.on_joint_states, 10),
+            # 조이스틱은 luco_joy 만 읽음. 만들기 버튼으로 팔 모드가 되면 luco_joy 가 /arm_joy 로 넘겨 주고 /teleop_mode 를 바꿈
+            sub(Joy, '/arm_joy', self.on_joy, 10),
+            sub(String, '/teleop_mode', self.on_mode, latched),
+            sub(JointTrajectoryControllerState, '/arm_controller/controller_state', self.on_ctrl_state, 10),
+        ]
+        self.traj_pub = self.create_publisher(JointTrajectory, '/arm_controller/joint_trajectory', 10)
         self.target_pub = self.create_publisher(PointStamped, '~/target', 10)
         # 작업 공간 박스를 RViz 에서 볼 수 있게 (MarkerArray 디스플레이 추가, 토픽 ~/workspace)
         self.marker_pub = self.create_publisher(MarkerArray, '~/workspace', latched)
         self.marker_pub.publish(self.workspace_markers())
-        self.gripper = ActionClient(
-            self, ParallelGripperCommand, '/gripper_controller/gripper_cmd')
+        self.gripper = ActionClient(self, ParallelGripperCommand, '/gripper_controller/gripper_cmd')
         self.hw_client = self.create_client(
             SetHardwareComponentState, '/controller_manager/set_hardware_component_state')
         self.switch_client = self.create_client(SwitchController, '/controller_manager/switch_controller')
-        self.recovering = False
-        self.create_timer(1.0 / self.rate, self.on_timer)
-        self.get_logger().info('waiting for /robot_description and /joint_states ...')
+        self.handles += [self.traj_pub, self.target_pub, self.marker_pub, self.gripper,
+                         self.hw_client, self.switch_client]
+        self.get_logger().info('configured, waiting for /robot_description and /joint_states ...')
+        return TransitionCallbackReturn.SUCCESS
+
+    def on_activate(self, state):
+        self.deadman_prev = False   # 다시 켜질 때 지금 자세에서 시작 (그동안 다른 노드가 팔을 움직였을 수 있음)
+        self.timer = self.create_timer(1.0 / self.rate, self.on_timer)
+        self.get_logger().info('active: arm teleop running')
+        return TransitionCallbackReturn.SUCCESS
+
+    def on_deactivate(self, state):
+        if self.timer is not None:
+            self.destroy_timer(self.timer)
+            self.timer = None
+        if self.goto is not None:
+            self.get_logger().info(f'{self.goto[0]}: stopped (deactivated)')
+        self.goto = None
+        self.get_logger().info('inactive: arm teleop paused, the arm holds its last command')
+        return TransitionCallbackReturn.SUCCESS
+
+    def on_cleanup(self, state):
+        for h in self.handles:
+            h.destroy()
+        self.handles = []
+        self.kin = self.grav = self.q_meas = self.q_ref = self.joy = None
+        return TransitionCallbackReturn.SUCCESS
+
+    def on_shutdown(self, state):
+        if self.timer is not None:
+            self.destroy_timer(self.timer)
+        return TransitionCallbackReturn.SUCCESS
 
     def on_description(self, msg):
         try:
-            self.kin = ArmKinematics(msg.data, self.base_link, self.tip_link,
-                                     self.tcp_offset, self.approach_axis,
-                                     self.arm_joints, self.joint_lower, self.joint_upper)
+            self.kin = arm_config.kinematics(self.arm, msg.data)
         except ValueError as e:
             self.get_logger().error(f'kinematics setup failed: {e}')
             return
         self.get_logger().info(
-            f'arm chain {self.base_link} -> {self.tip_link}: {self.kin.joint_names}'
+            f'arm chain {self.base_link} -> {self.arm["tip_link"]}: {self.kin.joint_names}'
             + (f' (fixed at 0: {self.kin.frozen_joints})' if self.kin.frozen_joints else ''))
         try:
             self.grav = GravityModel(msg.data, self.base_link, self.kin.joint_names)
@@ -325,7 +350,7 @@ class JoyTeleop(Node):
             self.get_logger().warn('gripper action server not ready')
             return
         goal = ParallelGripperCommand.Goal()
-        goal.command.name = ['gripper_left_joint1']
+        goal.command.name = [self.arm['gripper_joint']]
         goal.command.position = [float(position)]
         self.gripper.send_goal_async(goal)
 
@@ -350,9 +375,9 @@ class JoyTeleop(Node):
         if self._pressed(self.recover_button):
             self.recover()
         if self._pressed(self.gripper_close_button):
-            self.send_gripper(self.gripper_closed)
+            self.send_gripper(self.arm['gripper_closed'])
         if self._pressed(self.gripper_open_button):
-            self.send_gripper(self.gripper_open)
+            self.send_gripper(self.arm['gripper_open'])
         pose_pressed = None
         for button, name, pose in self.presets:
             if self._pressed(button):

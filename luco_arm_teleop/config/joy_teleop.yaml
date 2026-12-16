@@ -7,23 +7,9 @@
 #            9 Options, 10 PS, 11 L스틱, 12 R스틱
 arm_joy_teleop:
   ros__parameters:
-    # 기구학 (팀 luco_description URDF 기준)
-    base_link: arm_base_link
-    tip_link: gripper_base_link
-    # 2026-12-04 새 CAD (팔 10 mm 스페이서, 그리퍼 베이스 원점 변경) 기준.
-    # TCP = 손가락 회전축 4개의 가운데에서 접근 방향으로 75 mm 앞 (이전 모델과 같은 기준)
-    tcp_offset: [-0.1047, 0.0189, 0.031]  # gripper_base_link 기준 손가락 사이 지점 [m]
-    # 손가락이 뻗은 방향 (gripper_base_link 기준). 새 CAD 에서 팔 평면이 약 1.76도 돌아가 있어서
-    # -x 에서 그만큼 기울임 (팔 관절 축 (0.030664, 0.99953, 0) 에 수직)
-    approach_axis: [-0.99953, 0.030664, 0.0]
-    # 움직이는 관절과 한계 [rad]. URDF(luco_description) 의 한계 대신 이 값을 씀.
-    # 3.10 = 모터 값 4069 (Position Control 범위 0~4095 안쪽, 0 rad = 2048)
-    # (새 CAD 에는 arm_joint5 가 없고 그리퍼 베이스가 arm_link4 에 고정됨)
-    arm_joints: [arm_joint1, arm_joint2, arm_joint3, arm_joint4]
-    # 2026-12-14 모터 Position Limit 기준 (영점 재설정): 2 = 0~180도, 3 = 0~135.5도(2.365 rad), 4 = ±90도.
-    # 모터 한계에 딱 붙지 않게 약간 안쪽으로
-    joint_lower: [-3.10, 0.0, 0.0, -1.55]
-    joint_upper: [3.10, 3.10, 2.33, 1.55]
+    # 라이프사이클: true 면 뜨자마자 configure -> activate (false 면 unconfigured 로 대기, 밖에서 켬)
+    autostart: true
+    # 팔 자체의 값(기구학, 관절 한계, 그리퍼 각도, 프리셋 자세, 작업 공간)은 luco_arm_common/config/arm.yaml
 
     rate: 30.0
     linear_speed: 0.08     # m/s
@@ -60,27 +46,13 @@ arm_joy_teleop:
     # 그리퍼: R2 닫기, L2 열기 (트리거 버튼이 눌리는 순간 한 번 명령)
     gripper_close_button: 7  # R2
     gripper_open_button: 6   # L2
-    # 95 mm 상자에 손가락이 닿는 각도는 약 -0.92 ~ -1.0 rad (2026-12-15 실측, 쥐는 방향에 따라 다름).
-    # 그리퍼가 전류 기반 위치 제어(모드 5)라 목표를 물체보다 충분히 안쪽에 두면 Goal Current(약 0.25 A) 만큼 일정하게 쥠
-    gripper_closed: -1.4   # rad (gripper_left_joint1), 약 -80도 (맨 처음 값)
-    gripper_open: 0.0
+    # 닫기/열기 각도는 arm.yaml (gripper_closed / gripper_open)
 
-    # ---- 프리셋 자세 (버튼 -> 그 관절각 [rad] 으로 천천히 이동, 방향키/스틱을 움직이면 그 자리에서 멈춤) ----
-    # 추가하려면 세 목록에 같은 순서로 하나씩 더 넣으면 됨 (preset_poses 는 프리셋마다 관절 4개, .nan 은 지금 각도 유지).
+    # ---- 프리셋 자세 (버튼 -> 그 관절각으로 천천히 이동, 방향키/스틱을 움직이면 그 자리에서 멈춤) ----
+    # 자세 값은 arm.yaml 의 preset_names / preset_poses. 여기는 버튼만 (같은 순서).
     # 남은 버튼: 4 L1, 5 R1, 9 Options, 11/12 스틱 누르기 (8 만들기는 모드 전환, luco_joy 가 씀)
     # 가는 길이 금지 영역으로 들어가면 움직이지 않고 경고만 냄
-    preset_buttons: [1, 2, 3]         # ○, △, □
-    preset_names: [home, grasp, place_lidar]
-    preset_poses: [
-      0.0, 0.014, 0.037, -0.02,       # ○ home: 접힌 팔이 몸체에 딱 얹히는 자세 (2026-12-15 실측, 관절 전류 0.04 A 이하).
-                                      #   0 이면 몸체를 눌러 I 게인으로 전류가 1.5~1.8 A 까지 쌓이고,
-                                      #   3번을 띄우면(0.08) 팔뚝 무게를 들어 0.6~1.8 A. 둘 다 통신이 끊기는 원인이 됨
-      0.0, 2.126, 1.257, -0.702,      # △ grasp: 그리퍼가 바로 아래를 봄, 팔 앞 32 cm, 바닥에서 약 25 cm 위
-      -3.098, 1.276, 1.088, 0.19,     # □ place_lidar: 라이다 위에 상자를 놓는 자세. 그리퍼가 옆으로 누운 수평 자세,
-                                      #   끝점(TCP) z 0.359 m (arm_base_link 기준) = 라이다 위 약 21 cm.
-                                      #   예전 값 [-3.098, 1.433, 0.616, 0.818] (라이다 위 약 11 cm)은 실제 라이다 케이스에
-                                      #   부딪혀서 같은 자세로 10 cm 올림 (2026-12-16). 케이스는 URDF 에 없어서 RViz 로는 안 보임
-    ]
+    preset_buttons: [1, 2, 3]         # ○ home, △ grasp, □ place_lidar
     preset_speed: 0.6      # rad/s (가장 많이 도는 관절 기준)
     # 관절1 을 via_rotate_min [rad] 넘게 돌리는 프리셋(예: △ 에서 □ place_lidar)은 via_pose 를 먼저 들렀다가 감.
     # 팔을 뻗은 채 돌면 관절2 가 3.6~4 A 를 몇 초 써서 통신이 끊겼고, ○ 로 접었다가 □ 를 누르면 괜찮았음 (2026-12-16).
@@ -101,25 +73,4 @@ arm_joy_teleop:
     gravity_comp_gain: 0.0           # rad / (N*m). 0 = 끔
     gravity_comp_scale: [0.0, 1.0, 1.0, 1.0]   # 관절별 배율 (관절1 = yaw 는 중력과 무관)
     gravity_comp_max: 0.15           # rad, 관절마다 보정 상한 (약 8.6도)
-
-    # ---- 작업 공간 제한 (arm_base_link 기준, m) ----
-    # 넘어가는 이동은 무시하고 'workspace limit, hold' 경고를 냄.
-    # RViz 에서 MarkerArray 디스플레이를 추가하고 토픽 /arm_joy_teleop/workspace 를 고르면 박스가 보임
-    # (파란 박스 = 허용 범위, 빨간 박스 = 금지 영역).
-    # !! 아래 값은 URDF 충돌 모양 + 여유 4~5 cm 로 잡은 보수적인 초기값. 조립 후 실측해서 고칠 것 !!
-    # 2026-12-04: 새 CAD 에서 arm_base_link 원점이 y +49.8 mm, z +10 mm 옮겨져서 같은 만큼 빼서 옮김
-
-    # TCP(손가락 사이)가 머물러야 하는 범위 [x, y, z]. z_min -0.21 = 바닥에서 약 4 cm 위
-    workspace_min: [-0.65, -0.70, -0.21]
-    workspace_max: [0.65, 0.60, 0.74]
-
-    # 금지 영역 [x_min, x_max, y_min, y_max, z_min, z_max] 를 6개씩 이어서 적음
-    keep_out_boxes: [
-      -0.19, 0.48, -0.27, 0.24, -1.0, 0.08,    # 본체 + 바퀴 (위로 z 0.08 까지)
-       0.22, 0.41, -0.11, 0.08, -1.0, 0.19,    # 라이다 케이스 (실물, URDF 에는 없음): 라이다 축 기준 13 x 13 cm 정사각형,
-                                               #   높이 = 라이다 윗면 + 1 cm. arm_base_link 기준 축 (0.316, -0.017),
-                                               #   케이스 x 0.251~0.381, y -0.082~0.048, 윗면 z 0.158 -> 사방 약 3 cm 여유 (2026-12-16 확인)
-      -0.21, -0.07, -0.12, 0.07, -1.0, 0.10,   # 카메라 마스트
-    ]
-    # 금지 영역 검사 지점: 이 링크 원점들 + TCP (팔꿈치, 손목, 그리퍼 몸체)
-    keep_out_check_links: [arm_link3, arm_link4, gripper_base_link]
+    # 작업 공간 제한(허용 범위, 금지 영역)은 arm.yaml

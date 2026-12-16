@@ -219,6 +219,10 @@ class ArmKinematics:
             al=app @ m0)               # 접근 방향 중 평면 밖(옆) 성분. 관절 2~4 가 돌아도 변하지 않음
         return self._pl
 
+    def base_axis_xy(self):
+        """관절1 회전축의 (x, y) 위치 (base_link 기준)."""
+        return self._planar()['o'].copy()
+
     def _into_limits(self, q):
         """각 관절을 2pi 단위로 옮겨 한계 안에 넣음. 안 되면 None."""
         q = np.array(q, dtype=float)

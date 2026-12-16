@@ -1,0 +1,59 @@
+# Luco 팔 공통 설정. 텔레옵(luco_arm_teleop)과 자동 파지(luco_arm_grasp)가 같이 읽음 (luco_arm_common.arm_config.load).
+# 팔 자체의 값(기구학, 관절 한계, 그리퍼 각도, 프리셋 자세, 작업 공간)만 여기 둠.
+# 조종 방식(버튼, 속도, 중력 보정 등)은 luco_arm_teleop/config/joy_teleop.yaml.
+
+# ---- 기구학 (팀 luco_description URDF 기준) ----
+base_link: arm_base_link
+tip_link: gripper_base_link
+# 2026-12-04 새 CAD (팔 10 mm 스페이서, 그리퍼 베이스 원점 변경) 기준.
+# TCP = 손가락 회전축 4개의 가운데에서 접근 방향으로 75 mm 앞
+tcp_offset: [-0.1047, 0.0189, 0.031]  # gripper_base_link 기준 손가락 사이 지점 [m]
+# 손가락이 뻗은 방향 (gripper_base_link 기준). CAD 의 gripper_base_link 프레임이 팔 평면보다 1.76도 돌아가 있어서
+# -x 에서 그만큼 기울인 값 = 팔 평면 안의 방향 (URDF arm_yaw_fix 로 팔을 일자로 고친 뒤에도 같은 값)
+approach_axis: [-0.99953, 0.030664, 0.0]
+# 움직이는 관절과 한계 [rad]. URDF(luco_description) 의 한계 대신 이 값을 씀.
+# 2026-12-14 모터 Position Limit 기준 (영점 재설정): 2 = 0~180도, 3 = 0~135.5도(2.365 rad), 4 = ±90도.
+# 모터 한계에 딱 붙지 않게 약간 안쪽으로. 3.10 = 모터 값 4069 (0 rad = 2048)
+arm_joints: [arm_joint1, arm_joint2, arm_joint3, arm_joint4]
+joint_lower: [-3.10, 0.0, 0.0, -1.55]
+joint_upper: [3.10, 3.10, 2.33, 1.55]
+
+# ---- 그리퍼 (/gripper_controller/gripper_cmd, ParallelGripperCommand) ----
+gripper_joint: gripper_left_joint1
+# 95 mm 상자에 손가락이 닿는 각도는 약 -0.92 ~ -1.0 rad (2026-12-15 실측, 쥐는 방향에 따라 다름).
+# 전류 기반 위치 제어(모드 5)라 목표를 물체보다 충분히 안쪽에 두면 Goal Current(약 0.25 A) 만큼 일정하게 쥠
+gripper_closed: -1.4   # rad, 약 -80도
+gripper_open: 0.0
+
+# ---- 프리셋 자세 [rad] (관절 4개씩, .nan = 지금 각도 유지) ----
+# 텔레옵 버튼은 joy_teleop.yaml 의 preset_buttons (같은 순서). 자동 파지는 이름(home, place_lidar)으로 씀
+preset_names: [home, grasp, place_lidar]
+preset_poses: [
+  0.0, 0.014, 0.037, -0.02,       # home: 접힌 팔이 몸체에 딱 얹히는 자세 (2026-12-15 실측, 관절 전류 0.04 A 이하).
+                                  #   0 이면 몸체를 눌러 I 게인으로 전류가 1.5~1.8 A 까지 쌓이고,
+                                  #   3번을 띄우면(0.08) 팔뚝 무게를 들어 0.6~1.8 A. 둘 다 통신이 끊기는 원인이 됨
+  0.0, 2.126, 1.257, -0.702,      # grasp: 그리퍼가 바로 아래를 봄, 팔 앞 32 cm, 바닥에서 약 25 cm 위
+  -3.098, 1.276, 1.088, 0.19,     # place_lidar: 라이다 위에 상자를 놓는 자세. 그리퍼가 옆으로 누운 수평 자세,
+                                  #   끝점(TCP) z 0.359 m (arm_base_link 기준) = 라이다 위 약 21 cm.
+                                  #   예전 값 [-3.098, 1.433, 0.616, 0.818] (라이다 위 약 11 cm)은 실제 라이다 케이스에
+                                  #   부딪혀서 같은 자세로 10 cm 올림 (2026-12-16)
+]
+
+# ---- 작업 공간 제한 (arm_base_link 기준, m). 텔레옵이 씀 (MoveIt 은 URDF 충돌 모양을 씀) ----
+# RViz 에서 MarkerArray 디스플레이를 추가하고 토픽 /arm_joy_teleop/workspace 를 고르면 박스가 보임
+# (파란 박스 = 허용 범위, 빨간 박스 = 금지 영역). URDF 충돌 모양 + 여유 3~5 cm.
+# 2026-12-04: 새 CAD 에서 arm_base_link 원점이 y +49.8 mm, z +10 mm 옮겨져서 같은 만큼 빼서 옮김
+# TCP(손가락 사이)가 머물러야 하는 범위 [x, y, z]. z_min -0.21 = 바닥에서 약 4 cm 위
+workspace_min: [-0.65, -0.70, -0.21]
+workspace_max: [0.65, 0.60, 0.74]
+# 금지 영역 [x_min, x_max, y_min, y_max, z_min, z_max] 를 6개씩 이어서 적음
+keep_out_boxes: [
+  -0.19, 0.48, -0.27, 0.24, -1.0, 0.08,    # 본체 + 바퀴 (위로 z 0.08 까지)
+   0.22, 0.41, -0.11, 0.08, -1.0, 0.19,    # 라이다 케이스: 라이다 축 기준 13 x 13 cm 정사각형, 높이 = 라이다 윗면 + 1 cm.
+                                           #   URDF base_link 의 충돌 박스(0.13 x 0.13)와 같은 것에 사방 약 3 cm 여유.
+                                           #   arm_base_link 기준 축 (0.316, -0.017), 케이스 x 0.251~0.381, y -0.082~0.048,
+                                           #   윗면 z 0.158 (2026-12-16 확인)
+  -0.21, -0.07, -0.12, 0.07, -1.0, 0.10,   # 카메라 마스트
+]
+# 금지 영역 검사 지점: 이 링크 원점들 + TCP (팔꿈치, 손목, 그리퍼 몸체)
+keep_out_check_links: [arm_link3, arm_link4, gripper_base_link]
