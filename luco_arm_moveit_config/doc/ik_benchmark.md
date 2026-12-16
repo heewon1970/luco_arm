@@ -1,6 +1,6 @@
 # IK solver 비교 (2026-12-16, 노트북 mock)
 
-Luco 4축 팔(arm_joint1~4)에 어떤 IK를 쓸지 정하려고, MoveIt IK 플러그인 6가지 설정과
+Luco 4축 팔(arm_joint1~4)에 어떤 IK를 쓸지 정하려고, MoveIt IK 플러그인 5가지 설정과
 우리 DLS(`luco_arm_common.kinematics.ArmKinematics.ik`)를 **같은 목표 302개**로 비교했다.
 IKFast는 Docker가 필요해서 제외했다.
 
@@ -79,22 +79,18 @@ solver가 "성공"이라고 보고한 해를 **우리 FK로 다시 계산**해�
 
 ### 정확히 도달 가능한 목표 (302개)
 
-| solver | 설정 | 성공 보고 | 정답 | 평균 시간 | 최대 시간 | 위치 오차 중앙값 | grasp / place_lidar |
-|---|---|---|---|---|---|---|---|
-| TRAC-IK | `solve_type: Speed` | 302 | **302** | **0.8 ms** | 3.5 ms | 0.0004 mm | O / O |
-| TRAC-IK | `solve_type: Distance` | 302 | **302** | 51 ms | 53 ms | 0.006 mm | O / O |
-| KDL | 기본 | 301 | 301 | 2.6 ms | 57 ms | 0.0001 mm | O / O |
-| pick_ik | rotation_scale 1.0, orientation_threshold 0.01 | 302 | 301 | 13.1 ms | 50 ms | 0.62 mm | O / O |
-| pick_ik | rotation_scale 0.5, orientation_threshold 0.01 | 302 | 301 | 8.1 ms | 24 ms | 0.37 mm | O / O |
-| KDL | `position_only_ik: true` | 299 | 0 | 5.2 ms | 54 ms | 71 mm | X / X |
-| **DLS** | 시작점 1개 (home) | 175 | 175 | 8.6 ms | 22 ms | 0.02 mm | O / X |
+**받은 목표**: 6D = 위치 + 방향 전체(roll, pitch, yaw), 4D = TCP 위치 + pitch. MoveIt `/compute_ik`는 6D로만 받는다. 채점은 모두 같은 4D 기준(TCP 1 mm, pitch 1도)이다.
+
+| solver | 받은 목표 | 설정 | 성공 보고 | 정답 | 평균 시간 | 최대 시간 | 위치 오차 중앙값 | grasp / place_lidar |
+|---|---|---|---|---|---|---|---|---|
+| TRAC-IK | 6D | `solve_type: Speed` | 302 | **302** | **0.8 ms** | 3.5 ms | 0.0004 mm | O / O |
+| TRAC-IK | 6D | `solve_type: Distance` | 302 | **302** | 51 ms | 53 ms | 0.006 mm | O / O |
+| KDL | 6D | 기본 | 301 | 301 | 2.6 ms | 57 ms | 0.0001 mm | O / O |
+| pick_ik | 6D | rotation_scale 1.0, orientation_threshold 0.01 | 302 | 301 | 13.1 ms | 50 ms | 0.62 mm | O / O |
+| pick_ik | 6D | rotation_scale 0.5, orientation_threshold 0.01 | 302 | 301 | 8.1 ms | 24 ms | 0.37 mm | O / O |
+| **DLS** | **4D** | 시작점 1개 (home) | 175 | 175 | 8.6 ms | 22 ms | 0.02 mm | O / X |
 
 - pick_ik는 `mode: global`, `position_threshold: 0.001` (1 mm), `orientation_threshold: 0.01` (약 0.6도).
-- **KDL 위치만**은 `gripper_base_link` 원점의 위치만 맞추고 방향은 보지 않는다. 원점은 정확히 맞췄다 (오차 중앙값 0.01 mm).
-  하지만 4축 팔에서 위치 3개만 정하면 관절 하나가 남아서, 같은 원점에 손목을 여러 각도로 꺾은 해가 무수히 많다.
-  KDL은 그중 아무거나 골랐고 pitch가 평균 24도 달랐다. TCP는 원점에서 약 11 cm 떨어져 있어서,
-  pitch가 24도 틀리면 TCP는 수 cm 어긋난다. 그래서 채점(TCP 1 mm, pitch 1도)으로는 0개다.
-  이 팔에서 "위치만" IK를 쓰려면 TCP 위치 하나가 아니라 pitch까지 정해야 해서, 결국 DLS처럼 4개 값을 풀어야 한다.
 - **DLS**는 답이 있어도 시작점에서 먼 목표면 국소 최소에 걸려 실패한다. 실패하면 "실패"라고 정직하게 보고한다.
 - 같은 목표로 두 번 돌리면 1~3개씩 달라진다 (처음 실행: KDL 302, pick_ik 0.5 297).
   MoveIt solver는 실패하면 timeout 안에서 랜덤 시작점으로 다시 푸는데, 그 난수가 실행마다 달라서다.
@@ -102,18 +98,34 @@ solver가 "성공"이라고 보고한 해를 **우리 FK로 다시 계산**해�
 
 ### ±3도 비튼 목표 (302개)
 
-| solver | 성공 보고 | 정답 | 평균 시간 |
-|---|---|---|---|
-| KDL | 0 | **0** | 54 ms (timeout까지 돌고 실패) |
-| TRAC-IK Speed | 0 | **0** | 51 ms |
-| TRAC-IK Distance | 0 | **0** | 51 ms |
-| pick_ik rotation 0.5 | 81 | 42 | 40 ms |
-| pick_ik rotation 1.0 | 77 | 40 | 41 ms |
-| KDL 위치만 | 299 | 1 | 5.0 ms |
-| DLS | (영향 없음, 위 표와 같음) | | |
+4축 팔은 손목 회전이 없어서 그리퍼의 yaw를 TCP 위치(관절1 방향)가 정한다. 그래서 방향이 조금만 틀린 6D 목표는 어떤 관절각으로도 만들 수 없다.
+실제로 TRAC-IK와 KDL은 0/302 (timeout까지 돌고 실패), pick_ik는 근사해로 40~42/302였다.
+**그래서 MoveIt에 6D 자세 목표를 주지 않는다.** DLS는 yaw를 받지 않으므로 이 시험과 상관없다.
+이 시험은 solver 선택 기준이 아니라 이 결정의 근거로만 남긴다.
 
-6D solver는 만들 수 없는 방향을 정확히 맞추려다 timeout으로 실패한다.
-pick_ik는 근사해를 내지만, 성공 보고 중 절반쯤만 TCP 1 mm 안에 들어왔다.
+### 해의 질: 시작 자세에서 관절이 얼마나 움직이나
+
+같은 TCP 위치와 pitch에도 해가 여러 개 있다(팔꿈치를 반대로 꺾은 해, 관절1을 180도 돌리고 팔을 뒤로 넘긴 해).
+정답이 나온 해만 놓고, 시작 자세(○ home)에서 관절 4개가 움직인 양(|Δq| 합)을 비교했다.
+"최선"은 그 목표에서 알려진 해(원래 관절각 + 모든 solver의 정답 해) 중 가장 덜 움직이는 해다.
+모든 solver가 정답을 낸 172개 목표로 비교했다.
+
+| solver | 받은 목표 | 관절 이동 합 평균 | 최선보다 더 움직인 양 평균 | 최선 해를 고른 비율 | 최선보다 1 rad 넘게 더 움직임 |
+|---|---|---|---|---|---|
+| TRAC-IK Speed / Distance, KDL | 6D | 4.75 rad | 0.32 rad | 77% | 24개 |
+| pick_ik 1.0 / 0.5 | 6D | 4.74~4.75 rad | 0.32 rad | 77% | 24개 |
+| **DLS** | **4D** | **4.52 rad** | **0.09 rad** | **95%** | **6개** |
+
+- **6D solver(TRAC-IK, KDL)는 해를 고를 수 없다.** 6D 자세에는 그리퍼의 방향(관절1이 어느 쪽을 보는지 포함)이 들어 있어서,
+  목표를 만든 원래 관절각 하나로 정해진다. 실제로 302개 모두 원래 관절각을 그대로 냈다.
+  더 가까운 해가 있어도 목표 방향이 그 해를 막는다. 그래서 세 solver의 값이 똑같다.
+- pick_ik는 원래 관절각과 다른 해를 9~14% 냈지만, 덜 움직이는 해를 고르지는 않았다.
+- **DLS는 TCP 위치와 pitch만 받아서 해를 고를 여지가 있다.** 172개 중 51개에서 원래 관절각과 다른 해를 냈고,
+  그중 42개는 덜 움직이는 해였다. 대부분 관절1을 180도 돌리고 팔을 넘긴 해라서 그리퍼가 연직축으로 180도 돌아간다.
+  그리퍼가 대칭이면 집는 데는 차이가 없다(실물에서 확인 안 함).
+- **이 표는 알고리즘 비교가 아니라 6D와 4D 목표의 차이다.** 6D 목표는 답을 하나로 고정해서 어떤 solver도 고를 수 없고
+  (TRAC-IK Distance가 50 ms 동안 가까운 해를 찾아도 Speed와 같았다), 4D 목표는 고를 여지를 남긴다.
+- 주의: DLS는 시작점 1개로 풀어서, 이 172개는 home에서 가까운 쉬운 목표 쪽으로 치우쳐 있다.
 
 ### DLS 시작점 개수별 성공률
 
@@ -132,8 +144,10 @@ pick_ik는 근사해를 내지만, 성공 보고 중 절반쯤만 TCP 1 mm 안�
 
 ## 4. 결론
 
-- 방향까지 **정확한** 6D 목표를 줄 수 있으면 **TRAC-IK (Speed)**가 가장 빠르고 100% 풀었다.
-- 방향이 조금이라도 어긋날 수 있으면(사람이 방향을 정할 때) KDL과 TRAC-IK는 쓸 수 없다.
+- **6D 목표**(방향까지 정확히 줄 수 있을 때): **TRAC-IK (Speed)**가 가장 빠르고 100% 풀었다.
+  방향이 조금이라도 어긋나면(사람이나 카메라가 방향을 정할 때) 6D solver는 모두 실패한다.
+- **4D 목표**(TCP 위치 + pitch, 우리가 실제로 주는 목표): MoveIt solver는 이걸 받지 못한다. DLS가 이 문제를 풀고,
+  해를 고를 여지가 있어 시작 자세에서 덜 움직이는 해를 냈다.
 - 그래서 추천 구조는 이렇다.
   1. 목표 관절각은 **DLS(시작점 여러 개)**로 TCP 위치와 pitch에서 구한다.
   2. MoveIt에는 **관절 목표**를 주고 충돌 없는 경로 계획만 맡긴다.
@@ -144,6 +158,7 @@ pick_ik는 근사해를 내지만, 성공 보고 중 절반쯤만 TCP 1 mm 안�
 - 충돌을 피하는 IK (`avoid_collisions`). 목표에 차체·라이다와 부딪히는 자세도 섞여 있다.
 - 실제 로봇. 모두 노트북 mock(ROS_DOMAIN_ID 88)에서 돌렸다.
 - IKFast.
+- KDL `position_only_ik: true`. 손목 끝 위치만 맞추고 pitch를 아무렇게나 골라서 TCP가 수 cm 어긋나 정답 0개라 뺐다.
 - pick_ik는 rotation_scale 0.5와 1.0 두 가지만 시험했다 (orientation_threshold 0.1 = 약 6도는 너무 느슨해서 뺌).
 
 ## 6. 다시 돌리는 법
