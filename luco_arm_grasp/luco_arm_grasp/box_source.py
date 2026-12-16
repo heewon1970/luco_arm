@@ -13,8 +13,9 @@ def _quat_to_rot(q):
     ])
 
 
-def to_arm(tf, r, arm_frame, timeout=0.0):
+def to_arm(tf, r, arm_frame, timeout=0.0, forward_offset=0.0):
     """GetBoxPose 응답 -> 팔 좌표계. timeout 0 이면 기다리지 않음 (TF 가 없으면 ok=False).
+    forward_offset: 상자를 로봇 앞쪽(base_link -x)으로 이만큼 더 멀리 봄 [m] (arm.yaml box_forward_offset).
     반환: dict(ok, message, frame, center_base, center_arm[x,y,z], th_arm, size, box)"""
     b = r.box
     frame = r.header.frame_id
@@ -25,7 +26,9 @@ def to_arm(tf, r, arm_frame, timeout=0.0):
     rot = _quat_to_rot(t.transform.rotation)
     trans = np.array([t.transform.translation.x, t.transform.translation.y, t.transform.translation.z])
     c_base = np.array([b.x, b.y, b.z])
+    if frame == 'base_link':
+        c_base = c_base + np.array([-forward_offset, 0.0, 0.0])
     heading = rot @ np.array([np.cos(b.th), np.sin(b.th), 0.0])     # 상자 yaw 도 같은 변환으로
-    return dict(ok=True, message=r.message, frame=frame, center_base=c_base,
+    return dict(ok=True, message=r.message, frame=frame, center_base=c_base, center_cv=np.array([b.x, b.y, b.z]),
                 center_arm=rot @ c_base + trans, th_arm=float(np.arctan2(heading[1], heading[0])),
                 size=np.array([b.size.x, b.size.y, b.size.z]), box=b)

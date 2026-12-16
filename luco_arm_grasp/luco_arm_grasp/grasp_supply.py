@@ -8,7 +8,7 @@
 순서:
   1. 라이프사이클: box_pose_node active (카메라 모드일 때), arm_joy_teleop inactive (패드가 팔을 못 건드리게)
   2. 상자 위치: box_pose_node 의 get_pose (또는 고정 위치 fixed_box) -> TF 로 arm_base_link
-  3. TCP 목표 두 개 (상자 위 pre_height, 잡는 높이) -> 해석적 IK (해 전부, 지금 자세에서 가까운 순)
+  3. TCP 목표 두 개 (상자 위 grasp_pre_height, 잡는 높이 = 상자 중심 + grasp_height_offset, arm.yaml) -> 해석적 IK (해 전부, 지금 자세에서 가까운 순)
   4. 그리퍼 열기 -> MoveIt 관절 목표로 상자 위 -> 잡는 높이 -> 그리퍼 닫기 (쥐었는지 각도로 확인)
   5. MoveIt: 들기 -> ○ home -> □ place_lidar (팔을 뻗은 채 크게 돌지 않게 home 을 거침)
      (release_at_place 면 그리퍼를 열고 home 으로)
@@ -50,8 +50,6 @@ class GraspSupply(Node):
         self.box_mode = p('box_source', 'camera')            # camera: box_pose_node / fixed: fixed_box
         self.fixed_box = np.array(p('fixed_box', [-0.464, 0.0, 0.193]), float)   # base_link 기준 상자 중심 [m]
         self.class_name = p('class_name', '00_supply_box')
-        self.pre_height = p('pre_height', 0.10)              # m, 상자 위 접근 높이
-        self.grasp_dz = p('grasp_dz', 0.0)                   # m, 잡는 TCP 높이 = 상자 중심 + 이 값
         self.pitch = np.radians(p('pitch_deg', 90.0))        # 90 = 바로 아래를 봄
         self.vel_scale = p('velocity_scale', 0.3)            # MoveIt 속도·가속도 비율
         self.plan_time = p('planning_time', 5.0)
@@ -236,7 +234,7 @@ class GraspSupply(Node):
                 raise Fail(f'상자 못 찾음: {r.message}')
             if not r.box.ok:
                 raise Fail(f'상자 추정이 불확실함: {r.box.reason}')
-        out = to_arm(self.tf, r, arm)
+        out = to_arm(self.tf, r, arm, forward_offset=self.cfg['box_forward_offset'])
         if not out['ok']:
             raise Fail(out['message'])
         return out
@@ -255,8 +253,9 @@ class GraspSupply(Node):
         self.lc_box.set_target('inactive')       # 위치를 받았으면 카메라 처리는 끔
         yield from self.wait(lambda: all(j in self.js for j in self.cfg['arm_joints']), '/joint_states', 5.0)
 
-        pre = np.array([c[0], c[1], c[2] + self.grasp_dz + self.pre_height, self.pitch])
-        down = np.array([c[0], c[1], c[2] + self.grasp_dz, self.pitch])
+        z = c[2] + self.cfg['grasp_height_offset']                # 잡는 높이 (arm.yaml)
+        pre = np.array([c[0], c[1], z + self.cfg['grasp_pre_height'], self.pitch])
+        down = np.array([c[0], c[1], z, self.pitch])
         by_dist = lambda sols, q0: sorted(sols, key=lambda q: np.abs(q - q0).sum())  # noqa: E731
         sols_pre = by_dist(self.kin.ik_analytic_all(pre), self.q_now())
         if not sols_pre:

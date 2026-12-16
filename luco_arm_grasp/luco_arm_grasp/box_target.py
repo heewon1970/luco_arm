@@ -4,7 +4,8 @@ CV(box_pose_node) 에서 상자 위치를 한 번 받아 arm_base_link 로 바�
 잡기 위 / 잡는 높이 TCP 목표와 해석적 IK 해를 출력 + RViz 마커(~/markers)로 보여 줌.
 
   ros2 run luco_arm_grasp box_target
-  ros2 run luco_arm_grasp box_target --ros-args -p class_name:=01_victim_box -p pre_height:=0.12
+  ros2 run luco_arm_grasp box_target --ros-args -p class_name:=01_victim_box
+  (잡는 높이·접근 높이는 arm.yaml 의 grasp_height_offset / grasp_pre_height, grasp_supply 와 같은 값)
 """
 import time
 
@@ -13,6 +14,7 @@ import rclpy
 from geometry_msgs.msg import Point
 from luco_interfaces.srv import GetBoxPose
 from rclpy.qos import DurabilityPolicy, QoSProfile
+from rclpy.time import Time
 from sensor_msgs.msg import JointState
 from std_msgs.msg import String
 from tf2_ros import Buffer, TransformListener
@@ -32,8 +34,6 @@ def main():
     node = rclpy.create_node('box_target')
     p = lambda name, default: node.declare_parameter(name, default).value  # noqa: E731
     class_name = p('class_name', '00_supply_box')
-    pre_height = p('pre_height', 0.10)       # m, 상자 위 접근 높이 (TCP 기준, 상자 중심 위)
-    grasp_dz = p('grasp_dz', 0.0)            # m, 잡는 높이 = 상자 중심 z + 이 값
     pitch = np.radians(p('pitch_deg', 90.0))  # 90 = 바로 아래를 봄
     restore = p('restore_state', True)       # 끝나면 box_pose_node 를 inactive 로 (카메라 처리 끔)
 
@@ -80,7 +80,9 @@ def main():
         log.error('box_pose_node 응답 없음' if r is None else f'box_pose 실패: {r.message}')
         rclpy.shutdown()
         return 1
-    res = to_arm(tf, r, cfg['base_link'], timeout=2.0)
+    # TF 와 /robot_description 은 spin 해야 들어옴 (to_arm 의 timeout 은 spin 없이 기다려서 소용없음)
+    spin_until(lambda: tf.can_transform(cfg['base_link'], r.header.frame_id, Time()) and st['urdf'] is not None, 5.0)
+    res = to_arm(tf, r, cfg['base_link'], forward_offset=cfg['box_forward_offset'])
     if not res['ok']:
         log.error(res['message'])
         rclpy.shutdown()
@@ -88,13 +90,17 @@ def main():
 
     c = res['center_arm']
     print(f"\n상자 ({class_name}) {res['message']}")
+    cv = res['center_cv']
+    print(f"  CV 원래 값   : x {cv[0]*100:7.2f}  y {cv[1]*100:7.2f}  z {cv[2]*100:6.2f} cm ({res['frame']}), "
+          f"보정 앞쪽 +{cfg['box_forward_offset']*100:.1f} cm")
     print(f"  {res['frame']:>13s}: x {res['center_base'][0]*100:7.2f}  y {res['center_base'][1]*100:7.2f}  "
           f"z {res['center_base'][2]*100:6.2f} cm, th {np.degrees(res['box'].th):6.1f}°, ok={res['box'].ok}")
     print(f"  {cfg['base_link']:>13s}: x {c[0]*100:7.2f}  y {c[1]*100:7.2f}  z {c[2]*100:6.2f} cm, "
           f"th {np.degrees(res['th_arm']):6.1f}°, 크기 {np.round(res['size']*100, 1).tolist()} cm")
 
-    targets = {'상자 위': np.array([c[0], c[1], c[2] + grasp_dz + pre_height, pitch]),
-               '잡는 높이': np.array([c[0], c[1], c[2] + grasp_dz, pitch])}
+    z = c[2] + cfg['grasp_height_offset']
+    targets = {'상자 위': np.array([c[0], c[1], z + cfg['grasp_pre_height'], pitch]),
+               '잡는 높이': np.array([c[0], c[1], z, pitch])}
     if st['urdf'] is None:
         log.warn('/robot_description 없음 -> IK 생략 (bringup 이나 robot_state_publisher 가 떠 있어야 함)')
     else:
