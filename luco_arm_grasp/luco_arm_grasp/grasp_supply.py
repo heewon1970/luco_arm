@@ -51,7 +51,7 @@ class GraspSupply(Node):
         self.fixed_box = np.array(p('fixed_box', [-0.464, 0.0, 0.193]), float)   # base_link 기준 상자 중심 [m]
         self.class_name = p('class_name', '00_supply_box')
         self.pitch = np.radians(p('pitch_deg', 90.0))        # 90 = 바로 아래를 봄
-        self.vel_scale = p('velocity_scale', 0.3)            # MoveIt 속도·가속도 비율
+        self.vel_scale = p('velocity_scale', 0.5)            # MoveIt 속도·가속도 비율 (0.3 은 180도 회전에 11 s, 2026-12-16 0.5 로)
         self.plan_time = p('planning_time', 5.0)
         # true: place_lidar(라이다 위)에 상자를 놓고 home 으로. 주행 중에는 arm_hardware 가 팔 전원을 끄므로
         # (U2D2 를 팬에 비켜 줌) 상자를 쥔 채로 둘 수 없음 -> 기본 true
