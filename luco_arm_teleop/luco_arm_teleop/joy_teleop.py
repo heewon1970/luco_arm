@@ -66,20 +66,15 @@ class JoyTeleop(Node):
         self.deadzone = p('deadzone')
         # 이 시간 동안 /joy 가 안 오면 멈춤 (조이스틱 연결이 끊겨도 계속 움직이지 않게)
         self.joy_timeout = p('joy_timeout')
-        # 조이스틱 매핑 (joy 패키지 game_controller_node, Xbox / DualSense 배치)
+        # 조이스틱 번호는 luco_joy 의 joy_format.hpp (joy_node 원시 번호, DualSense) 와 같음
         # use_deadman true 면 deadman 버튼을 누르고 있는 동안만 움직임 (떼면 정지, 프리셋 이동도 멈춤)
         self.use_deadman = p('use_deadman')
         self.deadman_button = p('deadman_button')     # LB / L1
         # 통신이 끊겨 팔 하드웨어/컨트롤러가 꺼졌을 때 이 버튼으로 다시 켬 (기본 ✕)
         self.recover_button = p('recover_button')
-        # 이 버튼(DualSense 만들기)을 누를 때마다 주행 <-> 팔 모드. 팔 모드일 때만 팔이 움직이고
-        # luco_joy(주행)는 /teleop_mode 를 보고 팔 모드일 때 바퀴를 멈춤 (같은 스틱을 같이 쓰므로)
-        self.mode_button = p('mode_button')
-        # 방향키 (game_controller_node 버튼 11~14): 누르고 있는 동안 dpad_speed 로 이동
-        self.dpad_up = p('dpad_up')
-        self.dpad_down = p('dpad_down')
-        self.dpad_left = p('dpad_left')
-        self.dpad_right = p('dpad_right')
+        # 방향키 (joy_node 축 7 위/아래, 6 왼쪽/오른쪽, 값 -1/0/1): 누르고 있는 동안 dpad_speed 로 이동
+        self.dpad_axis_x = p('dpad_axis_x')
+        self.dpad_axis_y = p('dpad_axis_y')
         self.dpad_speed = p('dpad_speed')           # m/s
         self.dpad_x_sign = p('dpad_x_sign')         # 위 -> -x (팔이 뻗은 쪽, 카메라 쪽)
         self.dpad_y_sign = p('dpad_y_sign')          # 오른쪽 -> +y
@@ -89,10 +84,9 @@ class JoyTeleop(Node):
         # 접근 각도: 오른쪽 스틱 위/아래 (위로 밀면 그리퍼 들기, 아래로 당기면 숙이기)
         self.axis_pitch = p('axis_pitch')
         self.axis_pitch_sign = p('axis_pitch_sign')
-        # 그리퍼: 트리거를 threshold 넘게 누르는 순간 한 번 명령 (트리거 값은 절댓값으로 읽음)
-        self.gripper_close_axis = p('gripper_close_axis')   # R2
-        self.gripper_open_axis = p('gripper_open_axis')     # L2
-        self.trigger_threshold = p('trigger_threshold')
+        # 그리퍼: 트리거 버튼을 누르는 순간 한 번 명령
+        self.gripper_close_button = p('gripper_close_button')   # R2
+        self.gripper_open_button = p('gripper_open_button')     # L2
         self.gripper_closed = p('gripper_closed')
         self.gripper_open = p('gripper_open')
         # 프리셋 자세: L1 을 누른 채 preset_buttons[i] 를 누르면 preset_poses 의 i 번째(관절 4개)로 이동
@@ -128,13 +122,15 @@ class JoyTeleop(Node):
         self.joy = None
         self.prev_buttons = []
         self.deadman_prev = False
-        self.trig_prev = {}         # 그리퍼 트리거가 눌려 있었는지 (누르는 순간만 명령)
         self.goto = None            # 정해진 자세로 이동 중이면 (이름, 관절각)
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(String, '/robot_description', self.on_description, latched)
         self.create_subscription(JointState, '/joint_states', self.on_joint_states, 10)
-        self.create_subscription(Joy, '/joy', self.on_joy, 10)
+        # 조이스틱은 luco_joy 만 읽음. 만들기 버튼으로 팔 모드가 되면 luco_joy 가 /arm_joy 로 넘겨 주고 /teleop_mode 를 바꿈
+        self.mode = 'drive'
+        self.create_subscription(Joy, '/arm_joy', self.on_joy, 10)
+        self.create_subscription(String, '/teleop_mode', self.on_mode, latched)
         self.create_subscription(
             JointTrajectoryControllerState, '/arm_controller/controller_state', self.on_ctrl_state, 10)
         self.traj_pub = self.create_publisher(
@@ -143,8 +139,6 @@ class JoyTeleop(Node):
         # 작업 공간 박스를 RViz 에서 볼 수 있게 (MarkerArray 디스플레이 추가, 토픽 ~/workspace)
         self.marker_pub = self.create_publisher(MarkerArray, '~/workspace', latched)
         self.marker_pub.publish(self.workspace_markers())
-        self.mode_pub = self.create_publisher(String, '/teleop_mode', latched)
-        self.set_mode('drive')
         self.gripper = ActionClient(
             self, ParallelGripperCommand, '/gripper_controller/gripper_cmd')
         self.hw_client = self.create_client(
@@ -266,13 +260,10 @@ class JoyTeleop(Node):
         # 데드존 밖을 0~1로 다시 늘려서 부드럽게 시작
         return sign * np.sign(a) * (abs(a) - self.deadzone) / (1.0 - self.deadzone)
 
-    def _trigger_pressed(self, idx):
-        """트리거를 threshold 넘게 누르는 순간 True (계속 누르고 있으면 한 번만)."""
+    def _hat(self, idx):
+        """방향키 축 (-1, 0, 1). 데드존 없이 부호만."""
         a = self.joy.axes[idx] if 0 <= idx < len(self.joy.axes) else 0.0
-        on = abs(a) > self.trigger_threshold
-        was = self.trig_prev.get(idx, False)
-        self.trig_prev[idx] = on
-        return on and not was
+        return float(np.sign(a)) if abs(a) > 0.5 else 0.0
 
     def _button(self, idx):
         b = self.joy.buttons
@@ -319,10 +310,10 @@ class JoyTeleop(Node):
         self.deadman_prev = False   # 다음 입력 때 현재 자세에서 다시 시작
         self.get_logger().info('recover: arm is back')
 
-    def set_mode(self, mode):
-        self.mode = mode
-        self.mode_pub.publish(String(data=mode))
-        self.get_logger().info(f'mode: {mode} (만들기 버튼으로 전환)')
+    def on_mode(self, msg):
+        if msg.data != self.mode:
+            self.get_logger().info(f'mode: {msg.data} (luco_joy 만들기 버튼으로 전환)')
+        self.mode = msg.data
 
     def send_gripper(self, position):
         if not self.gripper.server_is_ready():
@@ -339,27 +330,23 @@ class JoyTeleop(Node):
         age = (self.get_clock().now() - self.joy_time).nanoseconds * 1e-9
         if age > self.joy_timeout:
             if self.deadman_prev:
-                self.get_logger().warn('/joy timeout, stop')
+                self.get_logger().warn('/arm_joy timeout, stop')
             self.deadman_prev = False
             self.goto = None
             return
 
-        if self._pressed(self.mode_button):
-            self.set_mode('drive' if self.mode == 'arm' else 'arm')
         if self.mode != 'arm':
-            # 주행 모드: 팔 입력은 무시. 버튼/트리거 상태만 갱신해서 모드를 바꿀 때 눌림이 튀지 않게
+            # 주행 모드: 팔 입력은 무시 (모드를 바꾸는 순간 마지막 /arm_joy 로 더 움직이지 않게)
             self.prev_buttons = list(self.joy.buttons)
-            self._trigger_pressed(self.gripper_close_axis)
-            self._trigger_pressed(self.gripper_open_axis)
             self.deadman_prev = False
             self.goto = None
             return
 
         if self._pressed(self.recover_button):
             self.recover()
-        if self._trigger_pressed(self.gripper_close_axis):
+        if self._pressed(self.gripper_close_button):
             self.send_gripper(self.gripper_closed)
-        if self._trigger_pressed(self.gripper_open_axis):
+        if self._pressed(self.gripper_open_button):
             self.send_gripper(self.gripper_open)
         pose_pressed = None
         for button, name, pose in self.presets:
@@ -368,8 +355,8 @@ class JoyTeleop(Node):
                 break
 
         v = np.array([
-            (self._button(self.dpad_up) - self._button(self.dpad_down)) * self.dpad_x_sign * self.dpad_speed,
-            (self._button(self.dpad_right) - self._button(self.dpad_left)) * self.dpad_y_sign * self.dpad_speed,
+            self._hat(self.dpad_axis_x) * self.dpad_x_sign * self.dpad_speed,
+            self._hat(self.dpad_axis_y) * self.dpad_y_sign * self.dpad_speed,
             self._axis(self.axis_z, self.axis_z_sign) * self.linear_speed,
         ])
         # pitch + = 아래로 숙임. 스틱 위(+1) * sign(-1) -> pitch 감소 -> 들기

@@ -102,31 +102,33 @@ USB latency_timer 를 1 ms 로 낮춘다 (기본 16 ms 면 100 Hz 에서 통신 
 `camera_pan_joint = 0` 을 발행해서 카메라 TF 가 이어진다. 그래서 `lucoCV` 의 `pan_node` / `pan_state_node` 는
 팔과 같이 켜면 안 된다 (같은 U2D2 를 두 프로그램이 쓰면 통신이 깨짐). box_pose 는 `pan:=false rsp:=false` 로 켠다.
 
-게임패드 텔레옵 (bringup 을 먼저 띄운 뒤):
+게임패드 텔레옵은 bringup 이 같이 켠다 (`with_arm:=true`, `with_joy:=true`, 둘 다 기본값).
+조이스틱은 팀 `luco_joy` 하나만 읽는다. 만들기 버튼을 누르면 `luco_joy` 가 `/teleop_mode` 를 `arm` 으로 바꾸고,
+받은 조이스틱 값을 그대로 `/arm_joy` 로 넘긴다. 팔 텔레옵은 `/arm_joy` 만 받는다.
+그래서 버튼 번호는 `luco_joy/joy_format.hpp` (joy_node 원시 번호) 와 같다. 확인은 `ros2 topic echo /joy_orig`.
+
+bringup 을 `with_joy:=false` 로 띄웠다면 따로 켠다:
 
 ```bash
+ros2 launch luco_joy joy.launch.py
 ros2 launch luco_arm_teleop joy_teleop.launch.py
 ```
 
-게임패드가 다른 PC 에 연결돼 있으면 그 PC 에서 `ros2 run joy game_controller_node` 를 실행하고,
-텔레옵은 `start_joy:=false` 로 띄운다. 두 PC 의 `ROS_DOMAIN_ID` 와 `RMW_IMPLEMENTATION` 을 맞출 것.
-
-### 게임패드 (game_controller_node, Xbox / DualSense 공통)
+### 게임패드 (DualSense, 팔 모드)
 
 | 입력 | 동작 |
 |---|---|
+| 만들기(Create) | 주행 ↔ 팔 모드 전환 (시작은 주행, `luco_joy` 가 처리). 팔 모드에서는 바퀴 명령을 안 보냄 |
 | 방향키 위/아래 | 앞/뒤 (위 = 팔이 뻗은 쪽, 카메라 쪽) |
 | 방향키 왼쪽/오른쪽 | 좌/우 |
 | 왼쪽 스틱 위/아래 | 올리기 / 내리기 (누른 만큼 속도) |
 | 오른쪽 스틱 위/아래 | 접근 각도 들기 / 숙이기 (끝 위치는 유지) |
-| RT(R2) / LT(L2) | 그리퍼 닫기 / 열기 |
-| B(○) | 프리셋: 초기 위치 (접힌 팔이 몸체에 얹히는 자세) |
-| Y(△) | 프리셋: 파지 자세 (그리퍼가 아래를 봄, 팔 앞 32 cm) |
-| X(□) | 프리셋: 라이다 위에 상자를 놓는 자세 (회전축 약 180도, 그리퍼 수평, 라이다 위 약 21 cm) |
-| A(✕) | 통신이 끊겨 팔이 꺼졌을 때 다시 켜기 (하드웨어 재연결 + 컨트롤러 시작) |
-| 만들기(Create) / Back | 주행 ↔ 팔 모드 전환 (시작은 주행). 팔 모드일 때만 팔이 움직이고, 주행 조이스틱(luco_joy)은 바퀴를 멈춤 |
+| R2 / L2 | 그리퍼 닫기 / 열기 |
+| ○ | 프리셋: 초기 위치 (접힌 팔이 몸체에 얹히는 자세) |
+| △ | 프리셋: 파지 자세 (그리퍼가 아래를 봄, 팔 앞 32 cm) |
+| □ | 프리셋: 라이다 위에 상자를 놓는 자세 (회전축 약 180도, 그리퍼 수평, 라이다 위 약 21 cm) |
+| ✕ | 통신이 끊겨 팔이 꺼졌을 때 다시 켜기 (하드웨어 재연결 + 컨트롤러 시작) |
 
-텔레옵을 켜면 **주행 모드**로 시작한다. 만들기 버튼을 한 번 눌러 팔 모드로 바꾼 뒤 조종한다 (`/teleop_mode` 토픽으로 알림).
 버튼을 누르고 있을 필요 없이 바로 움직인다. 프리셋 이동 중에 방향키나 스틱을 움직이면 그 자리에서 멈춘다.
 L1 을 누르고 있는 동안만 움직이게 하려면 `use_deadman: true`.
 

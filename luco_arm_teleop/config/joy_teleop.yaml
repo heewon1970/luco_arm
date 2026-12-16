@@ -1,10 +1,10 @@
-# 조이스틱 매핑은 joy 패키지 game_controller_node (SDL 표준) 기준. Xbox / DualSense 공통 번호.
-# (luco_joy 의 joy_format.hpp 는 joy_node 원시 번호라 번호가 다름. 섞어 쓰지 말 것)
-# 다른 패드라면 `ros2 topic echo /joy` 로 번호를 확인해서 바꾸세요.
-#   axes:    0 왼쪽X, 1 왼쪽Y, 2 오른쪽X, 3 오른쪽Y, 4 LT/L2, 5 RT/R2
-#            (스틱: 위/왼쪽 = +1, 트리거: 놓음 = 0, 끝까지 = ±1)
-#   buttons: 0 A/✕, 1 B/○, 2 X/□, 3 Y/△, 4 Back/Create, 5 Guide/PS, 6 Start/Options,
-#            7 L스틱, 8 R스틱, 9 LB/L1, 10 RB/R1, 11 십자 위, 12 십자 아래, 13 십자 왼쪽, 14 십자 오른쪽
+# 조이스틱은 luco_joy 하나만 읽음 (팀 luco_bringup 의 with_joy). 만들기 버튼을 누르면 luco_joy 가 팔 모드로 바꾸고
+# 받은 joy 를 그대로 /arm_joy 로 넘김. 그래서 번호는 luco_joy 의 joy_format.hpp (joy_node 원시 번호, DualSense) 와 같음.
+# 확인: `ros2 topic echo /joy_orig`
+#   axes:    0 왼쪽X, 1 왼쪽Y, 2 L2, 3 오른쪽X, 4 오른쪽Y, 5 R2, 6 방향키 좌우(왼쪽 +1), 7 방향키 위아래(위 +1)
+#            (스틱: 위/왼쪽 = +1)
+#   buttons: 0 ✕, 1 ○, 2 △, 3 □, 4 L1, 5 R1, 6 L2, 7 R2, 8 만들기(모드 전환, luco_joy 가 씀),
+#            9 Options, 10 PS, 11 L스틱, 12 R스틱
 arm_joy_teleop:
   ros__parameters:
     # 기구학 (팀 luco_description URDF 기준)
@@ -40,33 +40,26 @@ arm_joy_teleop:
     # false = 버튼을 누르고 있지 않아도 바로 움직임.
     # true  = deadman_button(L1) 을 누르고 있는 동안만 움직임 (떼면 정지). 실물에서 더 안전
     use_deadman: false
-    deadman_button: 9
+    deadman_button: 4
     # 통신이 끊겨 팔이 꺼졌을 때(bringup 에 'Deactivating ... LucoArmSystem') 누르면 하드웨어와 컨트롤러를 다시 켬
     recover_button: 0      # ✕
-    # 누를 때마다 주행 <-> 팔 모드 (시작은 주행). 팔 모드일 때만 팔이 움직이고, 주행 조이스틱(luco_joy)은
-    # /teleop_mode 를 보고 팔 모드일 때 바퀴를 멈춤. 4 = DualSense 만들기(Create) / Xbox Back
-    mode_button: 4
-
     # 방향키: 앞/뒤(x), 좌/우(y). 누르고 있는 동안 dpad_speed 로 이동
     # (방향은 예전 왼쪽 스틱과 같게: 위 = 팔이 뻗은 쪽(카메라 쪽, -x), 오른쪽 = +y)
-    dpad_up: 11
-    dpad_down: 12
-    dpad_left: 13
-    dpad_right: 14
+    dpad_axis_x: 7         # 방향키 위/아래 (위 = +1)
+    dpad_axis_y: 6         # 방향키 왼쪽/오른쪽 (왼쪽 = +1)
     dpad_speed: 0.05       # m/s
     dpad_x_sign: -1.0      # 반대로 움직이면 1.0
-    dpad_y_sign: 1.0       # 반대로 움직이면 -1.0
+    dpad_y_sign: -1.0      # 오른쪽(-1) -> +y. 반대로 움직이면 1.0
     # 왼쪽 스틱 위/아래: 올리기/내리기 (z, 누른 만큼 linear_speed 까지)
     axis_z: 1
     axis_z_sign: 1.0       # 스틱 위 = 올리기. 반대면 -1.0
     # 오른쪽 스틱 위/아래: 접근 각도 (끝 위치는 유지)
-    axis_pitch: 3
+    axis_pitch: 4
     axis_pitch_sign: -1.0  # 위로 밀면 그리퍼 들기. 반대면 1.0
 
-    # 그리퍼: R2 닫기, L2 열기 (트리거를 반 넘게 누르는 순간 한 번 명령)
-    gripper_close_axis: 5  # R2
-    gripper_open_axis: 4   # L2
-    trigger_threshold: 0.5
+    # 그리퍼: R2 닫기, L2 열기 (트리거 버튼이 눌리는 순간 한 번 명령)
+    gripper_close_button: 7  # R2
+    gripper_open_button: 6   # L2
     # 95 mm 상자에 손가락이 닿는 각도는 약 -0.92 ~ -1.0 rad (2026-12-15 실측, 쥐는 방향에 따라 다름).
     # 그리퍼가 전류 기반 위치 제어(모드 5)라 목표를 물체보다 충분히 안쪽에 두면 Goal Current(약 0.25 A) 만큼 일정하게 쥠
     gripper_closed: -1.4   # rad (gripper_left_joint1), 약 -80도 (맨 처음 값)
@@ -74,9 +67,9 @@ arm_joy_teleop:
 
     # ---- 프리셋 자세 (버튼 -> 그 관절각 [rad] 으로 천천히 이동, 방향키/스틱을 움직이면 그 자리에서 멈춤) ----
     # 추가하려면 세 목록에 같은 순서로 하나씩 더 넣으면 됨 (preset_poses 는 프리셋마다 관절 4개, .nan 은 지금 각도 유지).
-    # 남은 버튼: 9 L1, 10 R1 (6 Options, 7/8 스틱 누르기도 가능. 4 Create 는 모드 전환)
+    # 남은 버튼: 4 L1, 5 R1, 9 Options, 11/12 스틱 누르기 (8 만들기는 모드 전환, luco_joy 가 씀)
     # 가는 길이 금지 영역으로 들어가면 움직이지 않고 경고만 냄
-    preset_buttons: [1, 3, 2]         # ○, △, □
+    preset_buttons: [1, 2, 3]         # ○, △, □
     preset_names: [home, grasp, place_lidar]
     preset_poses: [
       0.0, 0.014, 0.037, -0.02,       # ○ home: 접힌 팔이 몸체에 딱 얹히는 자세 (2026-12-15 실측, 관절 전류 0.04 A 이하).
