@@ -57,10 +57,16 @@ def main():
             lc.tick(time.monotonic())
         return cond()
 
-    spin_until(lambda: False, 1.0)                   # /robot_description, /joint_states, TF 받기
+    print('box_pose_node 찾는 중 ...', flush=True)
+    if not spin_until(client.service_is_ready, 3.0):   # /robot_description, /joint_states, TF 도 이동안 받음
+        log.error('box_pose_node 가 없음: bringup_luco 를 먼저 켜세요 (with_box:=true, 기본값)')
+        rclpy.shutdown()
+        return 1
+    print('box_pose_node 켜는 중 (카메라 처리 시작) ...', flush=True)
     lc.set_target('active')
     if not spin_until(lc.done, 20.0):
         log.warn(f'box_pose_node 를 activate 하지 못함 ({lc.describe()}), 그래도 조회해 봄')
+    print('상자 추정 중 (몇 초 걸림) ...', flush=True)
     req = GetBoxPose.Request()
     req.class_name, req.refresh = class_name, True
     fut = client.call_async(req) if client.wait_for_service(timeout_sec=5.0) else None

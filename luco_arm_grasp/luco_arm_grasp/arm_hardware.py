@@ -92,9 +92,20 @@ class ArmHardware(Node):
         if not r.ok:
             raise Fail(f'{self.hw_name} -> {label} 실패 (지금 {r.state.label})')
 
+    def controllers(self):
+        return {c.name: c.state for c in self.call(self.ctrl_list, ListControllers.Request(), '컨트롤러 목록').controller}
+
     def set_controllers(self, activate=(), deactivate=()):
+        # bringup 직후에는 spawner 가 아직 컨트롤러를 안 올렸을 수 있음 -> 올라올 때까지 기다림
+        # (안 기다리면 autostart activate 가 실패해서 팔은 켜져 있는데 이 노드만 inactive 로 남음)
+        t0 = time.monotonic()
+        now = self.controllers()
+        while any(c not in now for c in activate):
+            if time.monotonic() - t0 > self.timeout:
+                raise Fail(f'컨트롤러가 없음: {[c for c in activate if c not in now]}')
+            time.sleep(0.5)
+            now = self.controllers()
         # 이미 그 상태인 컨트롤러를 넣으면 전환이 실패로 와서, 바꿔야 할 것만 넣음
-        now = {c.name: c.state for c in self.call(self.ctrl_list, ListControllers.Request(), '컨트롤러 목록').controller}
         activate = [c for c in activate if now.get(c) != 'active']
         deactivate = [c for c in deactivate if now.get(c) == 'active']
         if not activate and not deactivate:
