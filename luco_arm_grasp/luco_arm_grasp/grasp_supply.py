@@ -10,7 +10,7 @@
   2. 상자 위치: box_pose_node 의 get_pose (또는 고정 위치 fixed_box) -> TF 로 arm_base_link
   3. TCP 목표 두 개 (상자 위 grasp_pre_height, 잡는 높이 = 상자 중심 + grasp_height_offset, arm.yaml) -> 해석적 IK (해 전부, 지금 자세에서 가까운 순)
   4. 그리퍼 열기 -> MoveIt 관절 목표로 상자 위 -> 잡는 높이 -> 그리퍼 닫기 (쥐었는지 각도로 확인)
-  5. MoveIt: 들기 -> ○ home -> □ place_lidar (팔을 뻗은 채 크게 돌지 않게 home 을 거침)
+  5. MoveIt: 들기 -> ○ home -> home 자세 그대로 관절1 만 회전 -> □ place_lidar (팔을 뻗은 채 크게 돌지 않게)
      (release_at_place 면 place_drop 만큼 내려가서 그리퍼를 열고, 다시 올라와 home 으로)
   6. 끝나면(성공/실패/취소) box_pose_node inactive, arm_joy_teleop active 로 되돌림
 
@@ -276,6 +276,10 @@ class GraspSupply(Node):
         yield from self.move(q_pre, '들기')
         yield 'home'
         yield from self.move(self.home, 'home 경유')
+        # 접은 채(home)로 관절1 만 돌린 뒤 라이다 위로 폄: 상자를 든 채 팔을 뻗고 180도 돌면 관절2 부하가 커서
+        # 통신이 끊겼음 (2026-12-16 실물). 접은 채 회전은 관절2 부하가 place 자세의 약 1/8
+        yield 'rotate'
+        yield from self.move(np.array([self.place[0], *self.home[1:]]), 'home 자세로 회전')
         yield 'place'
         yield from self.move(self.place, 'place_lidar')
         if self.release:
