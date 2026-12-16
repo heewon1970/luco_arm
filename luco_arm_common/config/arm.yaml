@@ -37,9 +37,10 @@ preset_poses: [
 ]
 
 # ---- 상자 위치 보정 ----
-# shortcut: CV(box_pose) 상자 위치가 실제보다 로봇 쪽으로 약 2 cm 짧게 나옴 (2026-12-16 줄자 비교, x 방향).
+# shortcut: CV(box_pose) 상자 위치가 실제보다 로봇 쪽으로 짧게 나옴 (x 방향). 2026-12-16: 줄자 비교로 2 cm,
+#           실물 파지에서 아직 상자 중앙보다 로봇 쪽을 잡아서 2 cm 더 -> 4 cm.
 #           원래는 CV 의 카메라 보정(camera_calib_tf)을 고칠 일 -> 그쪽을 고치면 0 으로 되돌릴 것 (안 그러면 두 번 보정됨)
-box_forward_offset: 0.02   # m, + = 상자를 로봇 앞쪽(base_link -x)으로 이만큼 더 멀리 봄
+box_forward_offset: 0.04   # m, + = 상자를 로봇 앞쪽(base_link -x)으로 이만큼 더 멀리 봄
 
 # ---- 자동 파지 높이 (grasp_supply 와 box_target 이 같이 씀). TCP = 손가락 사이 지점 ----
 # 잡는 높이 = 상자 중심 높이 + grasp_height_offset. 상자 위 접근 높이 = 잡는 높이 + grasp_pre_height
