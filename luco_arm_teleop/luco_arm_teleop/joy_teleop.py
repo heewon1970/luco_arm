@@ -100,6 +100,9 @@ class JoyTeleop(Node):
         self.presets = [(b, n, np.array(flat[4 * k:4 * k + 4], dtype=float))
                         for k, (b, n) in enumerate(zip(self.preset_buttons, self.preset_names))]
         self.ready_speed = p('preset_speed')  # 프리셋 자세로 갈 때 속도 (rad/s, 가장 많이 도는 관절 기준)
+        # 관절1 을 이만큼 넘게 돌리는 프리셋은 via_pose(○ home)를 먼저 들렀다가 감 (팔을 뻗은 채 돌면 관절2 가 한계 전류)
+        self.via_rotate_min = p('via_rotate_min')                           # rad, 0 이하 = 끔
+        self.via_pose = np.array(p('via_pose'), dtype=float)                # 관절 4개 [rad]
         # 중력 보정: 모터에 보내는 각도 = 원하는 각도 - gain * scale * (중력 토크 [N*m], URDF 무게로 계산).
         # 무게 때문에 처지는 만큼(모터 처짐 + 링크/연결부 휨) 미리 반대로 더 올려서 보냄.
         # gain 0 = 끔. 맞추는 법은 joy_teleop.yaml 설명 참고
@@ -124,7 +127,7 @@ class JoyTeleop(Node):
         self.joy = None
         self.prev_buttons = []
         self.deadman_prev = False
-        self.goto = None            # 정해진 자세로 이동 중이면 (이름, 관절각)
+        self.goto = None            # 정해진 자세로 이동 중이면 (이름, 관절각, 다음에 갈 관절각 목록)
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(String, '/robot_description', self.on_description, latched)
@@ -451,28 +454,35 @@ class JoyTeleop(Node):
 
     def start_goto(self, name, pose):
         """정해진 자세로 가는 관절 공간 직선 경로를 미리 검사하고, 괜찮으면 이동 시작.
-        pose 의 nan 관절은 지금 각도를 그대로 둠 (예: 회전축만 돌리는 프리셋)."""
+        pose 의 nan 관절은 지금 각도를 그대로 둠 (예: 회전축만 돌리는 프리셋).
+        관절1 을 via_rotate_min 넘게 돌려야 하면 via_pose 를 먼저 들렀다가 감."""
         pose = np.where(np.isnan(pose), self.q_cmd, pose)
         lo, hi = self.kin.lower, self.kin.upper
         if np.any(pose < lo) or np.any(pose > hi):
             self.get_logger().error(f'{name} {pose.tolist()} is outside joint limits {lo} ~ {hi}')
             return
+        legs = [pose]
+        if 0.0 < self.via_rotate_min < abs(pose[0] - self.q_cmd[0]) and not np.allclose(pose, self.via_pose):
+            legs = [self.via_pose, pose]
         start = self.q_cmd.copy()
-        n = max(2, int(np.ceil(np.max(np.abs(pose - start)) / 0.02)))
         prev = self.violation(start)
-        for s in np.linspace(0.0, 1.0, n + 1)[1:]:
-            v = self.violation(start + (pose - start) * s)
-            if not self.workspace.allows(prev, v):
-                self.get_logger().warn(f'{name}: path goes into a keep-out area, move the arm away first')
-                return
-            prev = v
-        self.goto = (name, pose.copy())
-        self.get_logger().info(f'{name}: moving to {np.round(pose, 2).tolist()} rad')
+        for leg in legs:
+            n = max(2, int(np.ceil(np.max(np.abs(leg - start)) / 0.02)))
+            for s in np.linspace(0.0, 1.0, n + 1)[1:]:
+                v = self.violation(start + (leg - start) * s)
+                if not self.workspace.allows(prev, v):
+                    self.get_logger().warn(f'{name}: path goes into a keep-out area, move the arm away first')
+                    return
+                prev = v
+            start = leg
+        self.goto = (name, legs[0], legs[1:])
+        via = f' (via {np.round(self.via_pose, 2).tolist()})' if len(legs) > 1 else ''
+        self.get_logger().info(f'{name}: moving to {np.round(pose, 2).tolist()} rad{via}')
 
     def step_goto(self, dt):
         if self.lead() > self.max_lead:
             return   # 실제 팔이 따라올 때까지 기다림
-        name, pose = self.goto
+        name, pose, rest = self.goto
         step = pose - self.q_cmd
         m = float(np.max(np.abs(step)))
         s = self.ready_speed * dt
@@ -480,7 +490,9 @@ class JoyTeleop(Node):
         self.q_cmd = q
         self.target = self.kin.task(q)
         self.send_joints(q, dt)
-        if m <= s:
+        if m <= s and rest:
+            self.goto = (name, rest[0], rest[1:])   # 다음 단계
+        elif m <= s:
             self.goto = None
             msg = f'{name}: reached'
             if self.grav is not None:
