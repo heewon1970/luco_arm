@@ -407,7 +407,8 @@ class JoyTeleop(Node):
         # 관절이 한 주기에 max_joint_step 보다 많이 돌아야 하면 거부하지 않고 이동량을 줄여서 다시 풂
         # (= 그 자세에서는 자동으로 느려짐). 특이점 근처처럼 아무리 줄여도 안 되면 그때 멈춤
         for _ in range(4):
-            q, ok = self.kin.ik(new_target, self.q_cmd)
+            # 한 주기 이동은 보통 2~5번에 풀림. 못 가는 목표에서 60번 다 돌며 주기를 넘기지 않게 15번으로 제한
+            q, ok = self.kin.ik(new_target, self.q_cmd, max_iter=15)
             if not ok:
                 break
             step = float(np.max(np.abs(q - self.q_cmd)))
