@@ -7,10 +7,10 @@ base_link: arm_base_link
 tip_link: gripper_base_link
 # 2026-12-04 새 CAD (팔 10 mm 스페이서, 그리퍼 베이스 원점 변경) 기준.
 # TCP = 손가락 회전축 4개의 가운데에서 접근 방향으로 75 mm 앞
-tcp_offset: [-0.1047, 0.0189, 0.031]  # gripper_base_link 기준 손가락 사이 지점 [m]
+tcp_offset: [-0.11753, 0.01636, 0.01050]  # gripper_base_link 기준 손가락 사이 지점 [m]
 # 손가락이 뻗은 방향 (gripper_base_link 기준). CAD 의 gripper_base_link 프레임이 팔 평면보다 1.76도 돌아가 있어서
 # -x 에서 그만큼 기울인 값 = 팔 평면 안의 방향 (URDF arm_yaw_fix 로 팔을 일자로 고친 뒤에도 같은 값)
-approach_axis: [-0.99953, 0.030664, 0.0]
+approach_axis: [-0.999913, 0.013218, 0.0]
 # 움직이는 관절. 관절 한계는 URDF(luco_description 의 <limit>) 하나에서 읽음 (MoveIt 과 같은 값)
 arm_joints: [arm_joint1, arm_joint2, arm_joint3, arm_joint4]
 
@@ -45,20 +45,20 @@ preset_poses: [
 #   2) 수평계로 그리퍼가 모델(RViz)보다 아래로 몇 도 기울었는지 잼
 #   3) gain = 기울기[rad] / tilt factor  (tilt factor 는 텔레옵 로그 '<프리셋>: reached' 에 나옴, grasp = 30.6)
 #   4) 같은 자세에서 다시 확인. 위로 들리면 gain 을 줄이고, 아직 처지면 늘림
-gravity_comp_gain: 0.0051          # rad / (N*m). 0 = 끔. 2026-12-17: grasp 에서 9도(0.157 rad) 처짐 / 30.6
+gravity_comp_gain: 0          # rad / (N*m). 0 = 끔. 2026-12-17: grasp 에서 9도(0.157 rad) 처짐 / 30.6
 gravity_comp_scale: [0.0, 1.0, 1.0, 1.0]   # 관절별 배율 (관절1 = yaw 는 중력과 무관)
 gravity_comp_max: 0.15             # rad, 관절마다 보정 상한 (약 8.6도)
 
-# ---- 상자 위치 보정 ----
+# ---- 상자 위치 보정 ----  
 # 2026-12-17: 0 으로 되돌림 (예전 4 cm 는 CV 상자 위치가 로봇 쪽으로 짧게 나오던 것을 팔 쪽에서 메우던 값).
 #             CV 위치가 다시 짧게 나오면 카메라 보정(camera_calib_tf)부터 고칠 것 (여기서 또 보정하면 두 번 보정됨)
 box_forward_offset: 0.00   # m, + = 상자를 로봇 앞쪽(base_link -x)으로 이만큼 더 멀리 봄
 
 # ---- 자동 파지 높이 (grasp_supply 와 box_target 이 같이 씀). TCP = 손가락 사이 지점 ----
 # 잡는 높이 = 상자 중심 높이 + grasp_height_offset. 상자 위 접근 높이 = 잡는 높이 + grasp_pre_height
-grasp_height_offset: 0.05  # m. 0 이면 상자 중심까지 내려가서 너무 깊었음 -> 5 cm 올림 (2026-12-16)
+grasp_height_offset: 0.00  # m. 0 이면 상자 중심까지 내려가서 너무 깊었음 -> 5 cm 올림 (2026-12-16)
 grasp_pre_height: 0.10     # m. 이만큼 위에서 내려가며 잡음
-place_drop: 0.05           # m. place_lidar 에 온 다음 같은 x, y, 각도로 이만큼 내려가서 놓고, 다시 올라와서 home 으로
+place_drop: 0.10           # m. place_lidar 에 온 다음 같은 x, y, 각도로 이만큼 내려가서 놓고, 다시 올라와서 home 으로
 
 # ---- 작업 공간 제한 (arm_base_link 기준, m). 텔레옵이 씀 (MoveIt 은 URDF 충돌 모양을 씀) ----
 # RViz 에서 MarkerArray 디스플레이를 추가하고 토픽 /arm_joy_teleop/workspace 를 고르면 박스가 보임
