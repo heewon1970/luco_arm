@@ -54,8 +54,8 @@ class GraspSupply(Node):
         self.pitch = np.radians(p('pitch_deg', 90.0))        # 90 = 바로 아래를 봄
         self.vel_scale = p('velocity_scale', 0.3)            # MoveIt 속도·가속도 비율. 0.5 는 상자를 든 팔이 0.2 rad 뒤처지고 통신이 더 오래 끊겨서 0.3 (2026-12-16)
         self.plan_time = p('planning_time', 5.0)
-        # true: place_lidar(라이다 위)에 상자를 놓고 home 으로. 주행 중에는 arm_hardware 가 팔 전원을 끄므로
-        # (U2D2 를 팬에 비켜 줌) 상자를 쥔 채로 둘 수 없음 -> 기본 true
+        # true: place_lidar(라이다 위)에 상자를 놓고 home 으로. 주행 전에 arm_hardware 가 팔을 home 으로 접고
+        # 그리퍼가 닫혀 있으면 끄기를 거부하므로 상자를 쥔 채로 둘 수 없음 -> 기본 true
         self.release = p('release_at_place', True)
         self.check_grip = p('check_grip', True)              # mock 은 손가락이 끝까지 닫히니 false
         self.grip_min = p('grip_min', -1.25)                 # rad. 닫은 뒤 이보다 더 닫혔으면 = 빈손

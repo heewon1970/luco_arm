@@ -100,9 +100,11 @@ ros2 launch luco_bringup luco.launch.py use_mock:=true with_nav:=false with_guar
 포트 기본값은 `/dev/mani_luco` 이다. udev 규칙 `udev/99-usb-mani-luco.rules` 가 U2D2(시리얼 FT2N06S5)에 이 이름을 붙이고
 USB latency_timer 를 1 ms 로 낮춘다 (기본 16 ms 면 100 Hz 에서 통신 실패). 새 PC 에서는 파일 안의 설치 명령으로 넣을 것
 (`/dev/ttyUSB*` 번호는 IMU 등과 순서가 바뀔 수 있음). 이 U2D2 에는 팀 카메라 팬 모터(ID 0)도 같이 달려 있다.
-팬은 0도로 맞춰 두고 읽지 않는다 (2026-12-15): bringup 의 `LucoPanFixed`(상태만 있는 가짜 하드웨어)가
-`camera_pan_joint = 0` 을 발행해서 카메라 TF 가 이어진다. 그래서 `lucoCV` 의 `pan_node` / `pan_state_node` 는
-팔과 같이 켜면 안 된다 (같은 U2D2 를 두 프로그램이 쓰면 통신이 깨짐). box_pose 는 `pan:=false rsp:=false` 로 켠다.
+(2026-12-17) 팬은 팀 bringup `pan_dxl:=true`(기본)일 때 팔과 같은 `LucoArmSystem` 에 들어가고 `pan_controller` 로 돈다.
+그래서 `arm_hardware` 가 팔을 끌 때(inactive) 하드웨어는 켜 두고 팔·그리퍼 컨트롤러만 끈다
+(하드웨어를 내리면 팬이 멈추고 팬 관절 상태가 끊겨 카메라 TF 가 없어짐).
+`pan_dxl:=false` 면 예전처럼 `LucoPanFixed` 가 `camera_pan_joint = 0` 을 발행한다.
+이때 `lucoCV` 의 `pan_node`(단독) / `pan_state_node` 는 팔과 같이 켜면 안 된다 (같은 U2D2 를 두 프로그램이 쓰면 통신이 깨짐).
 
 게임패드 텔레옵은 bringup 이 같이 켠다 (`with_arm:=true`, `with_joy:=true`, 둘 다 기본값).
 조이스틱은 팀 `luco_joy` 하나만 읽는다. 만들기 버튼을 누르면 `luco_joy` 가 `/teleop_mode` 를 `arm` 으로 바꾸고,

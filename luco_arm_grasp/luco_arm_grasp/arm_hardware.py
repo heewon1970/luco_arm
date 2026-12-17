@@ -1,14 +1,17 @@
-"""팔 전원(하드웨어) 라이프사이클 노드 (arm_hardware).
+"""팔 전원(사용) 라이프사이클 노드 (arm_hardware).
 
-팔과 카메라 팬 모터(ID 0)가 같은 U2D2 를 씀. 2D 차선 주행 때 팬(pan_node)이 U2D2 를 쓰려면 팔이 버스를 비켜 줘야 함.
-그래서 이 노드의 라이프사이클 상태 = 팔 전원 상태로 둠. Task Planner 가 단계마다 이 노드를 activate / deactivate.
+Task Planner 가 단계마다 이 노드를 activate / deactivate. 이 노드의 상태 = 팔을 쓸 수 있는지.
 
   active   : 팔 하드웨어(LucoArmSystem) active + arm/gripper 컨트롤러 켬 -> 팔을 쓸 수 있음
-  inactive : 팔을 ○ home(몸체에 얹히는 자세)로 접고 -> 컨트롤러 끔 -> 하드웨어 unconfigured
-             (토크 꺼짐, U2D2 읽기/쓰기 멈춤 -> 팬이 버스를 써도 됨)
+  inactive : 팔을 ○ home(몸체에 얹히는 자세)로 접고 -> arm/gripper 컨트롤러만 끔
+             하드웨어는 켜 둠 (토크 유지, home 자세를 잡고 있음)
   autostart: true 면 뜨자마자 active (bringup 이 켠 상태 그대로)
 
-안전: 그리퍼가 닫혀 있으면(상자를 쥔 것으로 봄) 끄지 않고 deactivate 를 실패시킴 -> 상자를 떨어뜨리지 않음.
+(2026-12-17) 예전에는 inactive 때 하드웨어를 unconfigured 로 내려 U2D2 를 팬(pan_node)에 비켜 줬음.
+지금은 카메라 팬(ID 0)도 같은 LucoArmSystem 에 들어가서(pan_dxl:=true) 하드웨어를 내리면
+팬이 멈추고 팬 관절 상태가 끊겨 카메라 TF 가 없어짐(차선 격자 노드가 멈춤) -> 하드웨어는 건드리지 않음.
+
+안전: 그리퍼가 닫혀 있으면(상자를 쥔 것으로 봄) 끄지 않고 deactivate 를 실패시킴 -> 상자를 쥔 채로 주행하지 않음.
       상자는 먼저 라이다 위에 놓아야 함 (grasp_supply 의 release_at_place).
 """
 import threading
@@ -146,7 +149,7 @@ class ArmHardware(Node):
         except Fail as e:
             self.get_logger().error(f'팔 켜기 실패: {e}')
             return TransitionCallbackReturn.FAILURE
-        self.get_logger().info('active: 팔 전원 켬 (하드웨어 + 컨트롤러)')
+        self.get_logger().info('active: 팔 켬 (하드웨어 + 팔 컨트롤러)')
         return TransitionCallbackReturn.SUCCESS
 
     def on_deactivate(self, state):
@@ -154,15 +157,14 @@ class ArmHardware(Node):
             g = self.js.get(self.arm['gripper_joint'])
             if g is not None and g < self.arm['gripper_open'] - self.grip_open_tol:
                 raise Fail(f'그리퍼가 닫혀 있음 ({g:.2f} rad): 상자를 쥔 채로는 끄지 않음. 상자를 먼저 내려놓을 것')
-            if self.hw_label() == 'active':
+            if self.hw_label() == 'active' and self.controllers().get('arm_controller') == 'active':
                 self.fold_home()
-            self.set_controllers(deactivate=ARM_CONTROLLERS + [JSB])
-            self.set_hw(State.PRIMARY_STATE_UNCONFIGURED, 'unconfigured')
-            self.set_controllers(activate=[JSB])     # 바퀴·팬 관절 상태는 계속 내게
+            # 하드웨어·joint_state_broadcaster·pan_controller 는 그대로 (팬과 TF 가 계속 동작)
+            self.set_controllers(deactivate=ARM_CONTROLLERS)
         except Fail as e:
             self.get_logger().error(f'팔 끄기 실패: {e}')
             return TransitionCallbackReturn.FAILURE
-        self.get_logger().info('inactive: 팔을 접고 전원 끔 (U2D2 비움)')
+        self.get_logger().info('inactive: 팔을 접고 팔 컨트롤러 끔 (하드웨어·팬은 켜 둠)')
         return TransitionCallbackReturn.SUCCESS
 
 

@@ -148,7 +148,7 @@ class JoyTeleop(Node):
         self.hw_client = self.create_client(
             SetHardwareComponentState, '/controller_manager/set_hardware_component_state')
         self.switch_client = self.create_client(SwitchController, '/controller_manager/switch_controller')
-        # 팔 전원 노드(luco_arm_grasp 의 arm_hardware). 꺼 둔 동안(주행 중 U2D2 를 팬이 씀)에는 ✕ 로 다시 켜지 않음
+        # 팔 전원 노드(luco_arm_grasp 의 arm_hardware). 꺼 둔 동안(주행 중, 팔 컨트롤러 꺼짐)에는 ✕ 로 다시 켜지 않음
         self.power_client = self.create_client(GetState, '/arm_hardware/get_state')
         self.handles += [self.traj_pub, self.target_pub, self.marker_pub, self.gripper,
                          self.hw_client, self.switch_client, self.power_client]
@@ -322,7 +322,7 @@ class JoyTeleop(Node):
         if res is not None and res.current_state.id != State.PRIMARY_STATE_ACTIVE:
             self.recovering = False
             self.get_logger().warn(f'recover: 팔 전원이 꺼져 있음 (arm_hardware {res.current_state.label}). '
-                                   '주행 중에는 U2D2 를 팬이 쓰므로 ✕ 로 켜지 않음')
+                                   '주행 중에는 Task Planner 가 팔을 꺼 두므로 ✕ 로 켜지 않음')
             return
         self._reactivate()
 
