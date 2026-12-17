@@ -15,3 +15,8 @@ moveit_simple_controller_manager:
       - arm_joint4
     action_ns: follow_joint_trajectory
     default: true
+# 실행 직전 '계획 시작점 vs 지금 자세' 허용 차이 (기본 0.01 rad).
+# 상자를 든 팔이 중력 보정 중에 천천히 처져서 place_lidar 계획이 0.01 을 넘어 -4 로 거부됨 (2026-12-17 실물, arm_joint4).
+# arm_controller 는 interpolate_from_desired_state 라 이 정도 차이에서 튀지 않음
+trajectory_execution:
+  allowed_start_tolerance: 0.05
