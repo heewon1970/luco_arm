@@ -22,7 +22,7 @@ from visualization_msgs.msg import Marker, MarkerArray
 
 from luco_arm_common import arm_config
 from luco_arm_common.lifecycle_group import LifecycleGroup
-from luco_arm_grasp.box_source import to_arm
+from luco_arm_grasp.box_source import grasp_targets, to_arm
 
 
 def _wrap(a):
@@ -98,9 +98,8 @@ def main():
     print(f"  {cfg['base_link']:>13s}: x {c[0]*100:7.2f}  y {c[1]*100:7.2f}  z {c[2]*100:6.2f} cm, "
           f"th {np.degrees(res['th_arm']):6.1f}°, 크기 {np.round(res['size']*100, 1).tolist()} cm")
 
-    z = c[2] + cfg['grasp_height_offset']
-    targets = {'상자 위': np.array([c[0], c[1], z + cfg['grasp_pre_height'], pitch]),
-               '잡는 높이': np.array([c[0], c[1], z, pitch])}
+    pre, down = grasp_targets(c, cfg, pitch)
+    targets = {'상자 위': pre, '잡는 높이': down}
     if st['urdf'] is None:
         log.warn('/robot_description 없음 -> IK 생략 (bringup 이나 robot_state_publisher 가 떠 있어야 함)')
     else:

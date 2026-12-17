@@ -32,3 +32,10 @@ def to_arm(tf, r, arm_frame, timeout=0.0, forward_offset=0.0):
     return dict(ok=True, message=r.message, frame=frame, center_base=c_base, center_cv=np.array([b.x, b.y, b.z]),
                 center_arm=rot @ c_base + trans, th_arm=float(np.arctan2(heading[1], heading[0])),
                 size=np.array([b.size.x, b.size.y, b.size.z]), box=b)
+
+
+def grasp_targets(center_arm, cfg, pitch):
+    """상자 중심(arm_base_link) -> TCP 목표 (상자 위, 잡는 높이) 각각 [x, y, z, pitch]. grasp_supply 와 box_target 이 같이 씀.
+    잡는 높이 = 중심 + grasp_height_offset, 상자 위 = 잡는 높이 + grasp_pre_height (arm.yaml)."""
+    x, y, z = center_arm[0], center_arm[1], center_arm[2] + cfg['grasp_height_offset']
+    return np.array([x, y, z + cfg['grasp_pre_height'], pitch]), np.array([x, y, z, pitch])

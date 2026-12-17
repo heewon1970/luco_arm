@@ -36,7 +36,7 @@ from tf2_ros import Buffer, TransformListener
 from luco_arm_common import arm_config
 from luco_arm_common.gravity import GravityModel
 from luco_arm_common.lifecycle_group import LifecycleGroup
-from luco_arm_grasp.box_source import to_arm
+from luco_arm_grasp.box_source import grasp_targets, to_arm
 
 
 class Fail(Exception):
@@ -269,9 +269,7 @@ class GraspSupply(Node):
         self.lc_box.set_target('inactive')       # 위치를 받았으면 카메라 처리는 끔
         yield from self.wait(lambda: all(j in self.js for j in self.cfg['arm_joints']), '/joint_states', 5.0)
 
-        z = c[2] + self.cfg['grasp_height_offset']                # 잡는 높이 (arm.yaml)
-        pre = np.array([c[0], c[1], z + self.cfg['grasp_pre_height'], self.pitch])
-        down = np.array([c[0], c[1], z, self.pitch])
+        pre, down = grasp_targets(c, self.cfg, self.pitch)
         by_dist = lambda sols, q0: sorted(sols, key=lambda q: np.abs(q - q0).sum())  # noqa: E731
         sols_pre = by_dist(self.kin.ik_analytic_all(pre), self.q_now())
         if not sols_pre:

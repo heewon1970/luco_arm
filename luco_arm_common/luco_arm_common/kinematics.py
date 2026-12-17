@@ -33,6 +33,22 @@ def _wrap(a):
     return (a + np.pi) % (2 * np.pi) - np.pi
 
 
+def _floats(el, attr, default):
+    """URDF 요소의 공백 구분 숫자 속성 (없으면 default)."""
+    if el is None or el.get(attr) is None:
+        return default
+    return [float(v) for v in el.get(attr).split()]
+
+
+def _origin(el):
+    """URDF 요소의 <origin> -> 4x4 변환."""
+    o = el.find('origin')
+    t = np.eye(4)
+    t[:3, :3] = _rpy_to_rot(*_floats(o, 'rpy', [0.0, 0.0, 0.0]))
+    t[:3, 3] = _floats(o, 'xyz', [0.0, 0.0, 0.0])
+    return t
+
+
 class ArmKinematics:
 
     def __init__(self, urdf_xml, base_link, tip_link, tcp_offset, approach_axis,
@@ -56,11 +72,6 @@ class ArmKinematics:
             link = j.find('parent').get('link')
         chain_xml.reverse()
 
-        def floats(el, attr, default):
-            if el is None or el.get(attr) is None:
-                return default
-            return [float(v) for v in el.get(attr).split()]
-
         self._chain = []          # (origin 4x4, axis or None, child link name)
         self.joint_names = []
         self.frozen_joints = []   # 체인에 있지만 움직이지 않는 것으로 본 관절
@@ -68,10 +79,7 @@ class ArmKinematics:
         for j in chain_xml:
             name, jtype = j.get('name'), j.get('type')
             child = j.find('child').get('link')
-            o = j.find('origin')
-            origin = np.eye(4)
-            origin[:3, :3] = _rpy_to_rot(*floats(o, 'rpy', [0.0, 0.0, 0.0]))
-            origin[:3, 3] = floats(o, 'xyz', [0.0, 0.0, 0.0])
+            origin = _origin(j)
             if (jtype in ('revolute', 'continuous') and joint_names is not None
                     and name not in joint_names):
                 # 0 rad 에 고정 -> 회전 없음, 원점 변환만 적용
@@ -80,7 +88,7 @@ class ArmKinematics:
             elif jtype in ('revolute', 'continuous'):
                 if j.find('mimic') is not None:
                     raise ValueError(f'mimic joint in arm chain is not supported: {name}')
-                axis = floats(j.find('axis'), 'xyz', [1.0, 0.0, 0.0])
+                axis = _floats(j.find('axis'), 'xyz', [1.0, 0.0, 0.0])
                 self._chain.append((origin, np.asarray(axis, dtype=float), child))
                 self.joint_names.append(name)
                 lim = j.find('limit')

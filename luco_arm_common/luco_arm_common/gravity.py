@@ -9,23 +9,9 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
-from luco_arm_common.kinematics import _axis_angle_to_rot, _rpy_to_rot
+from luco_arm_common.kinematics import _axis_angle_to_rot, _floats, _origin
 
 G = 9.81
-
-
-def _floats(el, attr, default):
-    if el is None or el.get(attr) is None:
-        return default
-    return [float(v) for v in el.get(attr).split()]
-
-
-def _origin(el):
-    o = el.find('origin')
-    t = np.eye(4)
-    t[:3, :3] = _rpy_to_rot(*_floats(o, 'rpy', [0.0, 0.0, 0.0]))
-    t[:3, 3] = _floats(o, 'xyz', [0.0, 0.0, 0.0])
-    return t
 
 
 class GravityModel:
