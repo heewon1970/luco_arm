@@ -22,6 +22,14 @@ def workspace(cfg):
     return Workspace(cfg['workspace_min'], cfg['workspace_max'], cfg['keep_out_boxes'])
 
 
+def gravity_offset(cfg, grav, q):
+    """중력으로 처지는 양 [rad] (관절별). 모터에는 원하는 각도에서 이만큼 빼서(= 더 올려서) 보냄. grav 가 없거나 gain 0 이면 0."""
+    if grav is None or cfg['gravity_comp_gain'] <= 0.0:
+        return np.zeros(len(q))
+    d = cfg['gravity_comp_gain'] * np.asarray(cfg['gravity_comp_scale'], dtype=float) * grav.torque(q)
+    return np.clip(d, -cfg['gravity_comp_max'], cfg['gravity_comp_max'])
+
+
 def presets(cfg):
     """이름 -> 관절각 4개."""
     flat = cfg['preset_poses']

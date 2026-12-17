@@ -100,9 +100,9 @@ class JoyTeleop(Node):
         # 중력 보정: 모터에 보내는 각도 = 원하는 각도 - gain * scale * (중력 토크 [N*m], URDF 무게로 계산).
         # 무게 때문에 처지는 만큼(모터 처짐 + 링크/연결부 휨) 미리 반대로 더 올려서 보냄.
         # gain 0 = 끔. 맞추는 법은 joy_teleop.yaml 설명 참고
-        self.grav_gain = p('gravity_comp_gain')                 # rad / (N*m)
-        self.grav_scale = np.array(p('gravity_comp_scale'), dtype=float)
-        self.grav_max = p('gravity_comp_max')                  # rad, 관절마다 보정 상한
+        self.grav_gain = self.arm['gravity_comp_gain']          # rad / (N*m), arm.yaml (자동 파지와 같은 값)
+        self.grav_scale = np.array(self.arm['gravity_comp_scale'], dtype=float)
+        self.grav_max = self.arm['gravity_comp_max']           # rad, 관절마다 보정 상한
         # 작업 공간 제한 (arm_base_link 기준). 값 설명은 arm.yaml 참고
         self.workspace = arm_config.workspace(self.arm)
         self.check_links = list(self.arm['keep_out_check_links'])
@@ -212,10 +212,7 @@ class JoyTeleop(Node):
 
     def grav_offset(self, q):
         """중력 때문에 처지는 양 [rad] (관절별). 보낼 때는 이만큼 빼서(= 반대로 더 올려서) 보냄."""
-        if self.grav is None or self.grav_gain <= 0.0:
-            return np.zeros(len(q))
-        d = self.grav_gain * self.grav_scale * self.grav.torque(q)
-        return np.clip(d, -self.grav_max, self.grav_max)
+        return arm_config.gravity_offset(self.arm, self.grav, q)
 
     def to_motor(self, q):
         """원하는 관절각 -> 모터에 보낼 관절각 (중력 보정 포함)."""

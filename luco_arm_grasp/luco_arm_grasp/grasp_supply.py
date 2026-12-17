@@ -34,6 +34,7 @@ from std_srvs.srv import Trigger
 from tf2_ros import Buffer, TransformListener
 
 from luco_arm_common import arm_config
+from luco_arm_common.gravity import GravityModel
 from luco_arm_common.lifecycle_group import LifecycleGroup
 from luco_arm_grasp.box_source import to_arm
 
@@ -67,6 +68,7 @@ class GraspSupply(Node):
         presets = arm_config.presets(self.cfg)
         self.home, self.place = presets['home'], presets['place_lidar']
         self.kin = None
+        self.grav = None
         self.js = {}
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(String, '/robot_description', self.on_description, latched)
@@ -146,6 +148,7 @@ class GraspSupply(Node):
     def on_description(self, msg):
         try:
             self.kin = arm_config.kinematics(self.cfg, msg.data)
+            self.grav = GravityModel(msg.data, self.cfg['base_link'], self.cfg['arm_joints'])
         except ValueError as e:
             self.get_logger().error(f'kinematics setup failed: {e}')
 
@@ -179,7 +182,8 @@ class GraspSupply(Node):
             prev = q
 
     def move(self, q, what):
-        """MoveIt 관절 목표로 계획 + 실행."""
+        """MoveIt 관절 목표로 계획 + 실행. q 는 원하는 관절각 -> 처질 만큼 올린 각도(중력 보정, 텔레옵과 같음)로 보냄."""
+        q = np.clip(q - arm_config.gravity_offset(self.cfg, self.grav, q), self.kin.lower, self.kin.upper)
         yield from self.wait(self.move_group.server_is_ready, 'MoveIt(/move_action) 연결', 5.0)
         yield from self.settle()
         goal = MoveGroup.Goal()
