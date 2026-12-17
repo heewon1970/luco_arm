@@ -92,7 +92,7 @@ def main():
     print(f"\n상자 ({class_name}) {res['message']}")
     cv = res['center_cv']
     print(f"  CV 원래 값   : x {cv[0]*100:7.2f}  y {cv[1]*100:7.2f}  z {cv[2]*100:6.2f} cm ({res['frame']}), "
-          f"보정 앞쪽 +{cfg['box_forward_offset']*100:.1f} cm")
+          + (f"보정 앞쪽 +{cfg['box_forward_offset']*100:.1f} cm" if cfg['box_forward_offset'] else '보정 없음'))
     print(f"  {res['frame']:>13s}: x {res['center_base'][0]*100:7.2f}  y {res['center_base'][1]*100:7.2f}  "
           f"z {res['center_base'][2]*100:6.2f} cm, th {np.degrees(res['box'].th):6.1f}°, ok={res['box'].ok}")
     print(f"  {cfg['base_link']:>13s}: x {c[0]*100:7.2f}  y {c[1]*100:7.2f}  z {c[2]*100:6.2f} cm, "

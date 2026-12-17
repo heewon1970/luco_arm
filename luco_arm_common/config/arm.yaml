@@ -50,10 +50,9 @@ gravity_comp_scale: [0.0, 1.0, 1.0, 1.0]   # 관절별 배율 (관절1 = yaw 는
 gravity_comp_max: 0.15             # rad, 관절마다 보정 상한 (약 8.6도)
 
 # ---- 상자 위치 보정 ----
-# shortcut: CV(box_pose) 상자 위치가 실제보다 로봇 쪽으로 짧게 나옴 (x 방향). 2026-12-16: 줄자 비교로 2 cm,
-#           실물 파지에서 아직 상자 중앙보다 로봇 쪽을 잡아서 2 cm 더 -> 4 cm.
-#           원래는 CV 의 카메라 보정(camera_calib_tf)을 고칠 일 -> 그쪽을 고치면 0 으로 되돌릴 것 (안 그러면 두 번 보정됨)
-box_forward_offset: 0.04   # m, + = 상자를 로봇 앞쪽(base_link -x)으로 이만큼 더 멀리 봄
+# 2026-12-17: 0 으로 되돌림 (예전 4 cm 는 CV 상자 위치가 로봇 쪽으로 짧게 나오던 것을 팔 쪽에서 메우던 값).
+#             CV 위치가 다시 짧게 나오면 카메라 보정(camera_calib_tf)부터 고칠 것 (여기서 또 보정하면 두 번 보정됨)
+box_forward_offset: 0.00   # m, + = 상자를 로봇 앞쪽(base_link -x)으로 이만큼 더 멀리 봄
 
 # ---- 자동 파지 높이 (grasp_supply 와 box_target 이 같이 씀). TCP = 손가락 사이 지점 ----
 # 잡는 높이 = 상자 중심 높이 + grasp_height_offset. 상자 위 접근 높이 = 잡는 높이 + grasp_pre_height
