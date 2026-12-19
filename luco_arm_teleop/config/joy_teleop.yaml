@@ -54,11 +54,11 @@ arm_joy_teleop:
     # 가는 길이 금지 영역으로 들어가면 움직이지 않고 경고만 냄
     preset_buttons: [1, 2, 3]         # ○ home, △ grasp, □ place_lidar
     preset_speed: 0.6      # rad/s (가장 많이 도는 관절 기준)
-    # 관절1 을 via_rotate_min [rad] 넘게 돌리는 프리셋(예: △ 에서 □ place_lidar)은 via_pose 를 먼저 들렀다가 감.
+    # 관절1 을 via_rotate_min [rad] 넘게 돌리는 프리셋(예: △ 에서 □ place_lidar)은 via_preset 을 먼저 들렀다가 감.
     # 팔을 뻗은 채 돌면 관절2 가 3.6~4 A 를 몇 초 써서 통신이 끊겼고, ○ 로 접었다가 □ 를 누르면 괜찮았음 (2026-12-16).
     # 0 = 끔 (예전처럼 한 번에)
     via_rotate_min: 1.0
-    via_pose: [0.0, 0.014, 0.037, -0.02]   # ○ home 과 같게
+    via_preset: home  # arm.yaml의 프리셋 이름
 
     # 중력 보정 값은 arm.yaml (자동 파지와 같이 씀)
     # 작업 공간 제한(허용 범위, 금지 영역)은 arm.yaml

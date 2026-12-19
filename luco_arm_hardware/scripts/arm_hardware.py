@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """팔 전원(사용) 라이프사이클 노드 (arm_hardware).
 
 Task Planner 가 단계마다 이 노드를 activate / deactivate. 이 노드의 상태 = 팔을 쓸 수 있는지.
@@ -19,6 +20,7 @@ import time
 
 import numpy as np
 import rclpy
+from action_msgs.msg import GoalStatus, GoalStatusArray
 from controller_manager_msgs.srv import (ListControllers, ListHardwareComponents, SetHardwareComponentState,
                                          SwitchController)
 from lifecycle_msgs.msg import State
@@ -26,9 +28,13 @@ from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.lifecycle import Node, TransitionCallbackReturn
+from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import JointState
+from std_msgs.msg import String
+from std_srvs.srv import Trigger
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
+from luco_arm_common.joint_state_cache import JointStateCache
 from luco_arm_common import arm_config
 
 ARM_CONTROLLERS = ['arm_controller', 'gripper_controller']
@@ -54,7 +60,18 @@ class ArmHardware(Node):
         self.arm = arm_config.load()
         self.home = arm_config.presets(self.arm)['home']
         self.cb = ReentrantCallbackGroup()             # 전환 콜백이 기다리는 동안 응답·관절 상태를 받게
-        self.js = {}
+        self.js = JointStateCache(self.arm)
+        self.enabled = False
+        self.fresh_state = threading.Event()
+        self.busy = set()
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.create_subscription(String, '/arm/grasp_supply/status', self.on_grasp, latched)
+        for action in ('/move_action', '/arm_controller/follow_joint_trajectory',
+                       '/gripper_controller/gripper_cmd'):
+            self.create_subscription(GoalStatusArray, action + '/_action/status',
+                                     lambda msg, name=action: self.on_goals(name, msg), latched)
+        # 기본 콜백 그룹에서 라이프사이클 전환과 복구 요청을 직렬화한다.
+        self.create_service(Trigger, '~/recover', self.recover)
         self.create_subscription(JointState, '/joint_states', self.on_js, 10, callback_group=self.cb)
         cli = lambda t, n: self.create_client(t, f'/controller_manager/{n}', callback_group=self.cb)  # noqa: E731
         self.hw_state = cli(SetHardwareComponentState, 'set_hardware_component_state')
@@ -67,7 +84,23 @@ class ArmHardware(Node):
             threading.Timer(0.5, self.trigger_activate).start()
 
     def on_js(self, msg):
-        self.js.update(zip(msg.name, msg.position))
+        pos = dict(zip(msg.name, msg.position))
+        self.js.update(msg)
+        if all(np.isfinite(pos.get(j, np.nan)) for j in self.arm['arm_joints'] + [self.arm['gripper_joint']]):
+            self.fresh_state.set()
+
+    def on_grasp(self, msg):
+        if msg.data.startswith('running'):
+            self.busy.add('grasp_supply')
+        else:
+            self.busy.discard('grasp_supply')
+
+    def on_goals(self, name, msg):
+        pending = (GoalStatus.STATUS_ACCEPTED, GoalStatus.STATUS_EXECUTING, GoalStatus.STATUS_CANCELING)
+        if any(goal.status in pending for goal in msg.status_list):
+            self.busy.add(name)
+        else:
+            self.busy.discard(name)
 
     # ---------------- 기다리는 도우미 (전환 콜백 안에서만 씀, 다른 스레드가 응답을 받음) ----------------
     def call(self, client, req, what):
@@ -79,7 +112,10 @@ class ArmHardware(Node):
             if time.monotonic() - t0 > self.timeout:
                 raise Fail(f'{what}: 응답 없음')
             time.sleep(0.02)
-        return fut.result()
+        try:
+            return fut.result()
+        except Exception as exc:
+            raise Fail(f'{what}: {exc}') from exc
 
     def hw_label(self):
         r = self.call(self.hw_list, ListHardwareComponents.Request(), '하드웨어 목록')
@@ -119,13 +155,19 @@ class ArmHardware(Node):
         if not self.call(self.switch, req, '컨트롤러 전환').ok:
             raise Fail(f'컨트롤러 전환 실패 (켬 {list(activate)}, 끔 {list(deactivate)})')
 
+        states = self.controllers()
+        if any(states.get(c) != 'active' for c in activate) or any(
+                states.get(c) == 'active' for c in deactivate):
+            raise Fail(f'컨트롤러 전환 결과 불일치: {states}')
+
     def q(self):
-        return np.array([self.js[j] for j in self.arm['arm_joints']])
+        values = self.js.read(self.arm['arm_joints'])
+        if values is None:
+            raise Fail('팔 관절 상태 누락, 만료 또는 비정상')
+        return np.array(values)
 
     def fold_home(self):
         """○ home 으로 접고 도착할 때까지 기다림."""
-        if not all(j in self.js for j in self.arm['arm_joints']):
-            raise Fail('/joint_states 에 팔 관절이 없음')
         sec = max(2.0, float(np.max(np.abs(self.home - self.q()))) / self.speed)
         traj = JointTrajectory()
         traj.joint_names = list(self.arm['arm_joints'])
@@ -133,29 +175,66 @@ class ArmHardware(Node):
                                             time_from_start=Duration(seconds=sec).to_msg())]
         self.traj.publish(traj)
         t0 = time.monotonic()
-        while np.max(np.abs(self.q() - self.home)) > self.home_tol:
+        while True:
+            values = self.js.read(self.arm['arm_joints'], after=t0)
+            if values is not None and np.max(np.abs(np.array(values) - self.home)) <= self.home_tol:
+                return
+            if values is None and time.monotonic() - t0 >= self.js.timeout:
+                raise Fail('home 이동 중 팔 관절 상태 확인 불가')
             if time.monotonic() - t0 > sec + self.timeout:
                 raise Fail(f'home 에 도착 못 함 (지금 {np.round(self.q(), 2).tolist()})')
             time.sleep(0.05)
 
+    def ensure_active(self, *, recovery=False):
+        if self.hw_label() != 'active':
+            self.set_hw(State.PRIMARY_STATE_ACTIVE, 'active')
+            # 재연결된 팔 관절을 broadcaster에 다시 등록한다.
+            self.set_controllers(deactivate=[JSB])
+        required = [JSB, *ARM_CONTROLLERS]
+        if recovery and 'pan_controller' in self.controllers():
+            required.append('pan_controller')
+        self.set_controllers(activate=required)
+        if recovery:
+            self.fresh_state.clear()
+            if not self.fresh_state.wait(timeout=2.0):
+                raise Fail('복구 후 팔·그리퍼 관절 상태 수신 실패')
+            if self.hw_label() != 'active':
+                raise Fail('복구 후 하드웨어 비활성')
+
+    def recover(self, request, response):
+        response.success = False
+        if not self.enabled:
+            response.message = 'arm_hardware가 active일 때만 복구할 수 있습니다.'
+        elif self.busy:
+            response.message = f'동작 종료 확인 후 복구하세요: {sorted(self.busy)}'
+        else:
+            try:
+                self.ensure_active(recovery=True)
+            except Fail as exc:
+                response.message = f'팔 복구 실패: {exc}'
+            else:
+                response.success = True
+                response.message = '팔 하드웨어·컨트롤러 활성 및 관절 상태 수신 확인'
+        return response
+
     # ---------------- 라이프사이클 ----------------
     def on_activate(self, state):
         try:
-            if self.hw_label() != 'active':
-                self.set_hw(State.PRIMARY_STATE_ACTIVE, 'active')
-                # 팔 관절이 다시 생겼으니 joint_state_broadcaster 를 다시 켜서 팔 관절도 내게 함
-                self.set_controllers(deactivate=[JSB])
-            self.set_controllers(activate=[JSB] + ARM_CONTROLLERS)
+            self.ensure_active()
         except Fail as e:
             self.get_logger().error(f'팔 켜기 실패: {e}')
             return TransitionCallbackReturn.FAILURE
+        self.enabled = True
         self.get_logger().info('active: 팔 켬 (하드웨어 + 팔 컨트롤러)')
         return TransitionCallbackReturn.SUCCESS
 
     def on_deactivate(self, state):
         try:
-            g = self.js.get(self.arm['gripper_joint'])
-            if g is not None and g < self.arm['gripper_open'] - self.grip_open_tol:
+            sample = self.js.read([self.arm['gripper_joint']])
+            g = sample[0] if sample else None
+            if g is None or not np.isfinite(g):
+                raise Fail('그리퍼 열림 상태 확인 불가')
+            if g > self.arm['gripper_open'] + self.grip_open_tol:
                 raise Fail(f'그리퍼가 닫혀 있음 ({g:.2f} rad): 상자를 쥔 채로는 끄지 않음. 상자를 먼저 내려놓을 것')
             if self.hw_label() == 'active' and self.controllers().get('arm_controller') == 'active':
                 self.fold_home()
@@ -164,6 +243,7 @@ class ArmHardware(Node):
         except Fail as e:
             self.get_logger().error(f'팔 끄기 실패: {e}')
             return TransitionCallbackReturn.FAILURE
+        self.enabled = False
         self.get_logger().info('inactive: 팔을 접고 팔 컨트롤러 끔 (하드웨어·팬은 켜 둠)')
         return TransitionCallbackReturn.SUCCESS
 
@@ -180,3 +260,7 @@ def main():
     finally:
         node.destroy_node()
         rclpy.try_shutdown()
+
+
+if __name__ == '__main__':
+    main()

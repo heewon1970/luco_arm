@@ -106,6 +106,7 @@
     <disable_collisions link1="camera_pan_link" link2="front_right_wheel" reason="Never"/>
     <disable_collisions link1="front_left_wheel" link2="front_right_wheel" reason="Never"/>
     <disable_collisions link1="gripper_base_link" link2="gripper_left_finger_link" reason="Default"/>
+    <disable_collisions link1="gripper_base_link" link2="gripper_right_finger_link" reason="Never"/>
     <disable_collisions link1="gripper_base_link" link2="gripper_left_link1" reason="Adjacent"/>
     <disable_collisions link1="gripper_base_link" link2="gripper_left_link2" reason="Adjacent"/>
     <disable_collisions link1="gripper_base_link" link2="gripper_right_link1" reason="Adjacent"/>

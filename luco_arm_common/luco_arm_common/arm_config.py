@@ -22,12 +22,36 @@ def workspace(cfg):
     return Workspace(cfg['workspace_min'], cfg['workspace_max'], cfg['keep_out_boxes'])
 
 
-def gravity_offset(cfg, grav, q):
-    """중력으로 처지는 양 [rad] (관절별). 모터에는 원하는 각도에서 이만큼 빼서(= 더 올려서) 보냄. grav 가 없거나 gain 0 이면 0."""
-    if grav is None or cfg['gravity_comp_gain'] <= 0.0:
-        return np.zeros(len(q))
-    d = cfg['gravity_comp_gain'] * np.asarray(cfg['gravity_comp_scale'], dtype=float) * grav.torque(q)
-    return np.clip(d, -cfg['gravity_comp_max'], cfg['gravity_comp_max'])
+class GravityCompensation:
+    """실측 pitch 처짐으로 URDF 토크의 크기를 보정. yaw는 중력 방향을 바꾸지 않는다."""
+
+    def __init__(self, cfg, model):
+        self.enabled = cfg['gravity_comp_enabled']
+        self.model = model
+        self.scale = np.asarray(cfg['gravity_comp_scale'])
+        self.limit = cfg['gravity_comp_max']
+        poses = presets(cfg)
+        names = ('home', 'grasp', 'place_lidar')
+        self.anchors = np.array([poses[n][1:] for n in names])
+        self.gains = np.zeros((3, 2))
+        for i, name in enumerate(names[1:], 1):
+            torque = self.scale * model.torque(poses[name])
+            pitch = torque[1] - torque[2] - torque[3]
+            if not np.isfinite(pitch) or pitch <= 1e-6:
+                raise ValueError(f'invalid gravity calibration: {name}')
+            self.gains[i] = np.deg2rad(cfg['gravity_tilt_deg'][name]) / pitch
+
+    def offset(self, q, loaded):
+        if not self.enabled:
+            return np.zeros(4)
+        # 관절 공간 거리의 역제곱으로 보간. 접힌 자세는 회전 중에도 항상 0.
+        d2 = np.sum((self.anchors - q[1:]) ** 2, axis=1)
+        if d2.min() < 1e-12:
+            gain = self.gains[d2.argmin(), int(loaded)]
+        else:
+            weights = 1.0 / d2
+            gain = weights @ self.gains[:, int(loaded)] / weights.sum()
+        return np.clip(gain * self.scale * self.model.torque(q), -self.limit, self.limit)
 
 
 def presets(cfg):

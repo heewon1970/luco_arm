@@ -23,7 +23,6 @@ setup(
         'console_scripts': [
             'box_target = luco_arm_grasp.box_target:main',
             'grasp_supply = luco_arm_grasp.grasp_supply:main',
-            'arm_hardware = luco_arm_grasp.arm_hardware:main',
         ],
     },
 )

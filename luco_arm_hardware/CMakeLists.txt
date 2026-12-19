@@ -1,0 +1,33 @@
+cmake_minimum_required(VERSION 3.16)
+project(luco_arm_hardware)
+find_package(ament_cmake REQUIRED)
+find_package(ament_index_cpp REQUIRED)
+find_package(hardware_interface REQUIRED)
+find_package(pluginlib REQUIRED)
+find_package(realtime_tools REQUIRED)
+find_package(std_srvs REQUIRED)
+find_package(dynamixel_hardware_interface REQUIRED)
+find_package(yaml_cpp_vendor REQUIRED)
+find_package(yaml-cpp REQUIRED)
+
+# ros2_control 하드웨어 플러그인 (luco_arm_hardware/ArmSystem, plugin.xml)
+add_library(${PROJECT_NAME} SHARED src/arm_system.cpp)
+target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_17)
+ament_target_dependencies(${PROJECT_NAME} ament_index_cpp hardware_interface pluginlib
+  realtime_tools std_srvs dynamixel_hardware_interface)
+target_link_libraries(${PROJECT_NAME} yaml-cpp)
+pluginlib_export_plugin_description_file(hardware_interface plugin.xml)
+install(TARGETS ${PROJECT_NAME} LIBRARY DESTINATION lib)
+
+# 팔 사용 라이프사이클 노드: ros2 run luco_arm_hardware arm_hardware
+install(PROGRAMS scripts/arm_hardware.py DESTINATION lib/${PROJECT_NAME} RENAME arm_hardware)
+
+# 시험: test_recovery(복구 순서, pytest), test_current(그리퍼 전류 정책, gtest)
+if(BUILD_TESTING)
+  find_package(ament_cmake_pytest REQUIRED)
+  ament_add_pytest_test(test_recovery test/test_recovery.py)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_current test/test_current.cpp)
+  target_include_directories(test_current PRIVATE src)
+endif()
+ament_package()

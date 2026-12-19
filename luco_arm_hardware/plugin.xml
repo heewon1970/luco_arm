@@ -1,0 +1,6 @@
+<library path="luco_arm_hardware">
+  <class name="luco_arm_hardware/ArmSystem" type="luco_arm::ArmSystem"
+         base_class_type="hardware_interface::SystemInterface">
+    <description>DYNAMIXEL with position-dependent hold current on Luco gripper ID 5.</description>
+  </class>
+</library>

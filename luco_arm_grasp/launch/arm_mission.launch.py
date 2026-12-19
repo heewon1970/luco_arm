@@ -28,7 +28,7 @@ def generate_launch_description():
             PythonLaunchDescriptionSource(
                 PathJoinSubstitution([FindPackageShare('luco_arm_moveit_config'), 'launch', 'move_group.launch.py'])),
             condition=IfCondition(with_moveit)),
-        Node(package='luco_arm_grasp', executable='arm_hardware', name='arm_hardware', output='screen'),
+        Node(package='luco_arm_hardware', executable='arm_hardware', name='arm_hardware', output='screen'),
         Node(package='luco_arm_grasp', executable='grasp_supply', name='grasp_supply', output='screen',
              parameters=[{'check_grip': ParameterValue(check_grip, value_type=bool)}]),
     ])

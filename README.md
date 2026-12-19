@@ -21,7 +21,7 @@ Luco 매니퓰레이터(팔 4축 + 그리퍼, 다이나믹셀) ROS 2 Jazzy 패�
   `luco_description` 의 `arm_yaw_fix` 로 바로잡음 (2026-12-16).
 - 그리퍼는 `gripper_left_joint1` 하나만 구동 관절이다. 오른쪽 손가락(`gripper_right_joint1`)은
   `luco_description` 에서 왼쪽의 mimic(x -1)이라 RViz 에서 양쪽이 같이 움직인다.
-  실제 모터는 transmission 행렬로 양쪽(ID 5, 6) 다 움직임.
+  ID 5 모터 하나가 기어로 양쪽 손가락을 구동함.
 
 ## 하드웨어
 
@@ -31,11 +31,10 @@ Luco 매니퓰레이터(팔 4축 + 그리퍼, 다이나믹셀) ROS 2 Jazzy 패�
 | `arm_joint2` (pitch) | 2 | MX-106(2.0) | 3 Position |
 | `arm_joint3` (pitch) | 3 | MX-106(2.0) | 3 Position |
 | `arm_joint4` (pitch) | 4 | MX-64(2.0) | 3 Position |
-| 그리퍼 왼쪽 | 5 | MX-64(2.0) | 5 Current-based Position |
-| 그리퍼 오른쪽 | 6 | MX-64(2.0) | 5 Current-based Position |
+| 그리퍼 v2 | 5 | MX-64(2.0) | 5 Current-based Position |
 
 - U2D2, 1 Mbps, Protocol 2.0
-- 그리퍼는 ros2_control 에서 관절 1개(`gripper_left_joint1`)이고, transmission 행렬로 모터 2개(ID 5: +, ID 6: −)에 나눠 보냄
+- ID 5 Reverse Mode 유지. `gripper_left_joint1`은 열림 0 rad(2048), 닫힘 +π/2 rad(3072). 닫기 목표 +1.4 rad, 빈손 판정 상한 `grip_max` +1.25 rad (실측 조정 필요).
 - 0 rad = 모터 값 2048. 조립 후 Homing Offset 으로 URDF 0 rad 자세가 2048 이 되게 맞출 것
 - 모터 Position Limit (2026-12-14 영점 재설정 후, `luco_arm.ros2_control.xacro` 에서 시작할 때마다 씀):
   ID 1 = 0~4095 (±180도), ID 2 = 2048~4095 (0~180도), ID 3 = 2048~3590 (0~135.5도), ID 4 = 1024~3072 (±90도).
@@ -95,7 +94,10 @@ ros2 launch luco_bringup luco.launch.py use_mock:=true with_nav:=false with_guar
 ```
 
 바퀴와 팔은 같은 controller_manager 에 하드웨어만 따로(`LucoSystem`, `LucoArmSystem`) 들어간다.
-팔 통신이 끊겨 `LucoArmSystem` 이 꺼지면 joint_state_broadcaster 도 같이 멈추고(바퀴 주행은 계속됨), ✕ 로 다시 켠다.
+✕ 버튼은 `arm_hardware` 노드의 `/arm_hardware/recover` (std_srvs/Trigger)를 호출한다.
+노드가 active이고 파지·MoveIt·팔·그리퍼 액션이 종료된 뒤에만 수동 복구를 요청한다.
+하드웨어와 컨트롤러(JSB, 팔, 그리퍼, 로드된 팬)를 확인하고 새 관절 상태를 기다린다.
+노드 없이 텔레옵만 실행하면 ✕ 복구를 사용할 수 없다. 중단된 궤적은 자동 재개하지 않는다.
 
 포트 기본값은 `/dev/mani_luco` 이다. udev 규칙 `udev/99-usb-mani-luco.rules` 가 U2D2(시리얼 FT2N06S5)에 이 이름을 붙이고
 USB latency_timer 를 1 ms 로 낮춘다 (기본 16 ms 면 100 Hz 에서 통신 실패). 새 PC 에서는 파일 안의 설치 명령으로 넣을 것
@@ -174,3 +176,20 @@ ros2 run luco_arm_grasp box_target                        # 팔은 안 움직이
 
 기본값은 URDF 충돌 모양에 여유를 더한 **초기값**이다. 조립한 로봇에서 실측해서 맞출 것.
 링크 사이(검사 지점 사이)의 충돌은 잡지 못한다.
+
+## RViz에서 TCP 확인
+
+실물과 분리한 터미널에서 실행한다. 이 launch는 가상 관절 상태를 발행한다.
+
+```bash
+cd ~/ros2_ws
+source /opt/ros/jazzy/setup.bash
+colcon build --symlink-install --packages-select luco_description luco_arm_common --cmake-clean-cache
+source install/setup.bash
+export ROS_DOMAIN_ID=88 ROS_LOCALHOST_ONLY=1
+ros2 launch luco_arm_common display.launch.py
+```
+
+빨간 구의 중심은 시작할 때 읽은 arm.yaml의 tip_link 기준 tcp_offset이다.
+tcp_link는 그리퍼 본체를 따라가며 손가락 간격에 따라 이동하지 않는다.
+축은 본체와 평행하다. show_tcp:=false로 구와 TCP 프레임을 빼거나 gui:=false로 슬라이더를 끈다.

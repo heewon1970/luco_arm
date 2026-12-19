@@ -21,10 +21,7 @@ import numpy as np
 import rclpy
 from control_msgs.action import ParallelGripperCommand
 from control_msgs.msg import JointTrajectoryControllerState
-from controller_manager_msgs.srv import SetHardwareComponentState, SwitchController
 from geometry_msgs.msg import PointStamped
-from lifecycle_msgs.msg import State
-from lifecycle_msgs.srv import GetState
 from rclpy.action import ActionClient
 from rclpy.duration import Duration
 from rcl_interfaces.msg import ParameterDescriptor
@@ -32,9 +29,11 @@ from rclpy.lifecycle import Node, TransitionCallbackReturn
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import Joy, JointState
 from std_msgs.msg import String
+from std_srvs.srv import Trigger
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 from visualization_msgs.msg import Marker, MarkerArray
 
+from luco_arm_common.joint_state_cache import JointStateCache
 from luco_arm_common import arm_config
 from luco_arm_common.gravity import GravityModel
 
@@ -53,6 +52,7 @@ class JoyTeleop(Node):
             return v
 
         self.arm = arm_config.load()
+        self.js = JointStateCache(self.arm)
         self.base_link = self.arm['base_link']
         # 속도와 주기
         self.rate = p('rate')
@@ -96,13 +96,13 @@ class JoyTeleop(Node):
         self.ready_speed = p('preset_speed')  # 프리셋 자세로 갈 때 속도 (rad/s, 가장 많이 도는 관절 기준)
         # 관절1 을 이만큼 넘게 돌리는 프리셋은 via_pose(○ home)를 먼저 들렀다가 감 (팔을 뻗은 채 돌면 관절2 가 한계 전류)
         self.via_rotate_min = p('via_rotate_min')                           # rad, 0 이하 = 끔
-        self.via_pose = np.array(p('via_pose'), dtype=float)                # 관절 4개 [rad]
-        # 중력 보정: 모터에 보내는 각도 = 원하는 각도 - gain * scale * (중력 토크 [N*m], URDF 무게로 계산).
-        # 무게 때문에 처지는 만큼(모터 처짐 + 링크/연결부 휨) 미리 반대로 더 올려서 보냄.
-        # gain 0 = 끔. 맞추는 법은 joy_teleop.yaml 설명 참고
-        self.grav_gain = self.arm['gravity_comp_gain']          # rad / (N*m), arm.yaml (자동 파지와 같은 값)
-        self.grav_scale = np.array(self.arm['gravity_comp_scale'], dtype=float)
-        self.grav_max = self.arm['gravity_comp_max']           # rad, 관절마다 보정 상한
+        self.via_pose = poses[p('via_preset')]
+        if not np.isfinite(self.via_pose).all():
+            raise ValueError('via_preset에는 네 관절 각도가 모두 필요합니다')
+        self.loaded = False
+        self.grip_sample = None
+        self.grip_since = None
+        self.grip_time = None
         # 작업 공간 제한 (arm_base_link 기준). 값 설명은 arm.yaml 참고
         self.workspace = arm_config.workspace(self.arm)
         self.check_links = list(self.arm['keep_out_check_links'])
@@ -145,13 +145,8 @@ class JoyTeleop(Node):
         self.marker_pub = self.create_publisher(MarkerArray, '~/workspace', latched)
         self.marker_pub.publish(self.workspace_markers())
         self.gripper = ActionClient(self, ParallelGripperCommand, '/gripper_controller/gripper_cmd')
-        self.hw_client = self.create_client(
-            SetHardwareComponentState, '/controller_manager/set_hardware_component_state')
-        self.switch_client = self.create_client(SwitchController, '/controller_manager/switch_controller')
-        # 팔 전원 노드(luco_arm_grasp 의 arm_hardware). 꺼 둔 동안(주행 중, 팔 컨트롤러 꺼짐)에는 ✕ 로 다시 켜지 않음
-        self.power_client = self.create_client(GetState, '/arm_hardware/get_state')
-        self.handles += [self.traj_pub, self.target_pub, self.marker_pub, self.gripper,
-                         self.hw_client, self.switch_client, self.power_client]
+        self.recover_client = self.create_client(Trigger, '/arm_hardware/recover')
+        self.handles += [self.traj_pub, self.target_pub, self.marker_pub, self.gripper, self.recover_client]
         self.get_logger().info('configured, waiting for /robot_description and /joint_states ...')
         return TransitionCallbackReturn.SUCCESS
 
@@ -193,26 +188,16 @@ class JoyTeleop(Node):
             f'arm chain {self.base_link} -> {self.arm["tip_link"]}: {self.kin.joint_names}'
             + (f' (fixed at 0: {self.kin.frozen_joints})' if self.kin.frozen_joints else ''))
         try:
-            self.grav = GravityModel(msg.data, self.base_link, self.kin.joint_names)
+            model = GravityModel(msg.data, self.base_link, self.kin.joint_names)
+            self.grav = arm_config.GravityCompensation(self.arm, model)
         except ValueError as e:
             self.grav = None
             self.get_logger().error(f'gravity model setup failed, compensation OFF: {e}')
-        if self.grav is not None and self.grav_gain > 0.0:
-            self.get_logger().info(
-                f'gravity compensation ON: gain {self.grav_gain} rad/(N*m), '
-                f'scale {self.grav_scale.tolist()}, max {self.grav_max} rad')
-        else:
-            self.get_logger().info('gravity compensation OFF (gravity_comp_gain = 0)')
-
-    def tilt_factor(self, q):
-        """중력 보정 계수 맞추기용: 그리퍼가 아래로 기우는 각도 = gain * 이 값 [N*m] (gain 0 일 때).
-        (그리퍼 아래 기울기 = 관절2 처짐 - 관절3 처짐 - 관절4 처짐, 처짐 = gain * 토크)"""
-        t = self.grav_scale * self.grav.torque(q)
-        return float(t[1] - t[2] - t[3])
+        if self.grav is not None:
+            self.get_logger().info(f'gravity compensation enabled={self.grav.enabled}')
 
     def grav_offset(self, q):
-        """중력 때문에 처지는 양 [rad] (관절별). 보낼 때는 이만큼 빼서(= 반대로 더 올려서) 보냄."""
-        return arm_config.gravity_offset(self.arm, self.grav, q)
+        return self.grav.offset(q, self.loaded) if self.grav is not None else np.zeros(4)
 
     def to_motor(self, q):
         """원하는 관절각 -> 모터에 보낼 관절각 (중력 보정 포함)."""
@@ -249,6 +234,9 @@ class JoyTeleop(Node):
         return arr
 
     def violation(self, q):
+        return max(self.pose_violation(q), self.pose_violation(self.to_motor(q)))
+
+    def pose_violation(self, q):
         return self.workspace.violation(
             self.kin.tcp_position(q), self.kin.link_positions(q, self.check_links))
 
@@ -256,8 +244,14 @@ class JoyTeleop(Node):
         if self.kin is None:
             return
         pos = dict(zip(msg.name, msg.position))
-        if all(n in pos for n in self.kin.joint_names):
-            self.q_meas = np.array([pos[n] for n in self.kin.joint_names])
+        self.js.update(msg)
+        finger = pos.get(self.arm['gripper_joint'])
+        if finger is not None and np.isfinite(finger):
+            now = self.get_clock().now().nanoseconds * 1e-9
+            if (self.grip_time is None or now - self.grip_time > self.js.timeout
+                    or abs(finger - self.grip_sample) > self.arm['grip_stable_tolerance']):
+                self.grip_sample, self.grip_since = finger, now
+            self.grip_time = now
 
     def on_ctrl_state(self, msg):
         if self.kin is None or not msg.reference.positions:
@@ -304,56 +298,24 @@ class JoyTeleop(Node):
         return self._button(idx) and not was
 
     def recover(self):
-        """통신 실패로 꺼진 팔 하드웨어를 다시 켜고(다이나믹셀 재연결·초기화), 컨트롤러를 다시 켬."""
-        if self.recovering:
-            return
-        if not (self.hw_client.service_is_ready() and self.switch_client.service_is_ready()):
-            self.get_logger().warn('recover: controller_manager services not ready')
+        self.goto = None
+        self.deadman_prev = False
+        if not self.recover_client.service_is_ready():
+            self.get_logger().warn('/arm_hardware/recover 없음. arm_hardware 실행 상태를 확인하세요.')
             return
         self.recovering = True
-        self.goto = None
-        if self.power_client.service_is_ready():
-            self.power_client.call_async(GetState.Request()).add_done_callback(self._on_power_state)
-        else:
-            self._reactivate()   # arm_hardware 노드가 없으면 예전처럼 바로 다시 켬
+        self.recover_client.call_async(Trigger.Request()).add_done_callback(self._on_recovered)
 
-    def _on_power_state(self, fut):
-        res = fut.result()
-        if res is not None and res.current_state.id != State.PRIMARY_STATE_ACTIVE:
-            self.recovering = False
-            self.get_logger().warn(f'recover: 팔 전원이 꺼져 있음 (arm_hardware {res.current_state.label}). '
-                                   '주행 중에는 Task Planner 가 팔을 꺼 두므로 ✕ 로 켜지 않음')
-            return
-        self._reactivate()
-
-    def _reactivate(self):
-        self.get_logger().info('recover: reactivating LucoArmSystem ...')
-        req = SetHardwareComponentState.Request()
-        req.name = 'LucoArmSystem'
-        req.target_state = State(id=State.PRIMARY_STATE_ACTIVE, label='active')
-        self.hw_client.call_async(req).add_done_callback(self._on_hw_active)
-
-    def _on_hw_active(self, fut):
-        res = fut.result()
-        if res is None or not res.ok:
-            self.recovering = False
-            state = res.state.label if res is not None else '?'
-            self.get_logger().error(f'recover: hardware did not come back (state: {state}). '
-                                    'Check the cable/power, then restart bringup')
-            return
-        req = SwitchController.Request()
-        req.activate_controllers = ['joint_state_broadcaster', 'arm_controller', 'gripper_controller']
-        req.strictness = SwitchController.Request.BEST_EFFORT   # 이미 켜진 컨트롤러는 그대로 둠
-        self.switch_client.call_async(req).add_done_callback(self._on_switched)
-
-    def _on_switched(self, fut):
+    def _on_recovered(self, future):
         self.recovering = False
-        res = fut.result()
-        if res is None or not res.ok:
-            self.get_logger().error('recover: controllers did not start')
+        self.q_ref = self.q_meas = self.joy = None
+        try:
+            result = future.result()
+        except Exception as exc:
+            self.get_logger().error(f'팔 복구 응답 오류: {exc}')
             return
-        self.deadman_prev = False   # 다음 입력 때 현재 자세에서 다시 시작
-        self.get_logger().info('recover: arm is back')
+        log = self.get_logger()
+        (log.info if result.success else log.error)(result.message)
 
     def on_mode(self, msg):
         if msg.data != self.mode:
@@ -370,7 +332,7 @@ class JoyTeleop(Node):
         self.gripper.send_goal_async(goal)
 
     def on_timer(self):
-        if self.kin is None or self.q_meas is None or self.joy is None:
+        if self.recovering or self.joy is None:
             return
         age = (self.get_clock().now() - self.joy_time).nanoseconds * 1e-9
         if age > self.joy_timeout:
@@ -388,7 +350,18 @@ class JoyTeleop(Node):
             return
 
         if self._pressed(self.recover_button):
+            self.prev_buttons = list(self.joy.buttons)
             self.recover()
+            return
+        values = self.js.read(self.kin.joint_names) if self.kin is not None else None
+        if values is None or self.js.read([self.arm['gripper_joint']]) is None:
+            if self.deadman_prev or self.goto is not None:
+                self.get_logger().warn('팔 관절 상태 누락, 만료 또는 비정상으로 조작 중지')
+            self.q_meas = self.goto = None
+            self.deadman_prev = self.was_moving = False
+            self.prev_buttons = list(self.joy.buttons)
+            return
+        self.q_meas = np.array(values)
         if self._pressed(self.gripper_close_button):
             self.send_gripper(self.arm['gripper_closed'])
         if self._pressed(self.gripper_open_button):
@@ -414,6 +387,7 @@ class JoyTeleop(Node):
             # deadman 없음: 조작 입력이 있거나 프리셋 이동 중이면 활성
             active = moving or pose_pressed is not None or self.goto is not None
         if active and not self.deadman_prev:
+            self.was_moving = False
             # 활성화되는 순간 현재 자세에서 시작 (다른 명령으로 팔이 움직였어도 튀지 않게)
             self.q_cmd = self.start_q()
             self.target = self.kin.task(self.q_cmd)
@@ -428,6 +402,18 @@ class JoyTeleop(Node):
             self.goto = None
             return
 
+        # 동작 시작 시에만 하중 변경. 이전 모터 명령을 새 보상 기준으로 역변환해 점프 방지.
+        if pose_pressed is not None or (moving and not self.was_moving):
+            lo, hi = self.arm['gravity_grip_range']
+            now = self.get_clock().now().nanoseconds * 1e-9
+            loaded = (self.grip_time is not None and 0 <= now - self.grip_time < self.js.timeout
+                      and self.grip_time - self.grip_since >= self.arm['grip_stable_time'] and lo < self.grip_sample <= hi)
+            if loaded != self.loaded:
+                self.loaded = loaded
+                self.q_cmd = self.start_q()
+                self.target = self.kin.task(self.q_cmd)
+                self.get_logger().info(f'gravity: 250g={loaded}')
+        self.was_moving = moving
         dt = 1.0 / self.rate
         if pose_pressed is not None:
             self.start_goto(*pose_pressed)   # 이동 중에 다른 자세 버튼을 누르면 그쪽으로 바꿈
@@ -535,9 +521,7 @@ class JoyTeleop(Node):
         elif m <= s:
             self.goto = None
             msg = f'{name}: reached'
-            if self.grav is not None:
-                msg += (f' (gravity tilt factor {self.tilt_factor(pose):.1f} N*m: '
-                        f'gravity_comp_gain = 아래로 기운 각도[rad] / 이 값)')
+            msg += f' gravity correction [deg]={np.round(-np.degrees(self.grav_offset(pose)), 2)}'
             self.get_logger().info(msg)
 
 
