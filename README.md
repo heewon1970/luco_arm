@@ -5,7 +5,7 @@ Luco 매니퓰레이터(팔 4축 + 그리퍼, 다이나믹셀) ROS 2 Jazzy 패�
 | 패키지 | 내용 |
 |---|---|
 | `luco_arm_common` | 팔 공통: 설정 `config/arm.yaml`(기구학, 관절 한계, 그리퍼, 프리셋 자세, 작업 공간), 기구학(FK, 수치 IK, 해석적 IK), 중력 토크, 작업 공간 제한 |
-| `luco_arm_teleop` | 게임패드로 끝점(x, y, z, 접근 각도)을 조종하는 텔레옵 (수치 IK). 라이프사이클 노드 |
+| `luco_arm_teleop` | 게임패드로 끝점(x, y, z, 접근 각도)을 조종하는 텔레옵 (매 주기 DLS Velocity IK 1회 후 관절 속도 적분). 라이프사이클 노드 |
 | `luco_arm_grasp` | 구호물품 상자 자동 파지 `grasp_supply` (Task Planner 의 GRASP_SUPPLY 단계), 상자 좌표 확인 도구 `box_target` |
 | `luco_arm_moveit_config` | MoveIt 2 설정 (계획기 RRTConnect) |
 

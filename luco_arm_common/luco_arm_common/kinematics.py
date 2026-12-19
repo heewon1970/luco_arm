@@ -162,6 +162,31 @@ class ArmKinematics:
             jac[:, i] = d / eps
         return jac
 
+    def velocity_ik(self, q, twist, pitch_weight=0.1, lam=0.02):
+        """TCP 속도 [m/s, m/s, m/s, rad/s]를 DLS 한 번으로 관절 속도 [rad/s]로 변환."""
+        weights = np.array([1.0, 1.0, 1.0, pitch_weight])
+        jw = self.jacobian(q) * weights[:, None]
+        return jw.T @ np.linalg.solve(jw @ jw.T + lam ** 2 * np.eye(4), weights * twist)
+
+    def velocity_step(self, q, twist, dt, max_joint_step):
+        """한 주기 적분한 명령각. 관절 한계를 넘거나 유효하지 않은 명령이면 None."""
+        if not np.all(np.isfinite(twist)) or not np.all(np.isfinite(q)):
+            return None
+        dq = self.velocity_ik(q, twist) * dt
+        # 한 축만 잘라내면 TCP 이동 방향이 달라지므로 모든 축을 같은 비율로 줄인다.
+        peak = np.max(np.abs(dq))
+        if not np.isfinite(peak):
+            return None
+        if peak > max_joint_step:
+            dq *= max_joint_step / peak
+        candidate = q + dq
+        if not np.all((self.lower <= candidate) & (candidate <= self.upper)):
+            return None
+        # pitch는 수직에서 ±π/2로 접힌다. 한 스텝에 수직을 넘어 반대로 움직이면 정지한다.
+        if twist[3] and (self.task(candidate)[3] - self.task(q)[3]) * twist[3] < 0:
+            return None
+        return candidate
+
     def ik(self, target, q_init, pitch_weight=0.1, lam=0.02,
            tol_pos=1e-4, tol_pitch=1e-3, max_iter=60):
         """수치 IK. 반환: (q, 성공 여부).
@@ -170,15 +195,12 @@ class ArmKinematics:
         (0.1이면 1 rad 오차를 10 cm 오차처럼 취급)
         """
         q = np.clip(np.array(q_init, dtype=float), self.lower, self.upper)
-        w = np.array([1.0, 1.0, 1.0, pitch_weight])
         for _ in range(max_iter):
             e = np.asarray(target, dtype=float) - self.task(q)
             e[3] = _wrap(e[3])
             if np.linalg.norm(e[:3]) < tol_pos and abs(e[3]) < tol_pitch:
                 return q, True
-            jw = self.jacobian(q) * w[:, None]
-            ew = e * w
-            dq = jw.T @ np.linalg.solve(jw @ jw.T + lam ** 2 * np.eye(4), ew)
+            dq = self.velocity_ik(q, e, pitch_weight, lam)
             q = np.clip(q + dq, self.lower, self.upper)
         e = np.asarray(target, dtype=float) - self.task(q)
         e[3] = _wrap(e[3])

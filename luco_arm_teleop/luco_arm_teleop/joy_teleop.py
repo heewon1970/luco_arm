@@ -4,7 +4,7 @@
 
 - 기본은 누르는 버튼 없이 바로 조종 (use_deadman: true 면 L1 을 누르고 있는 동안만 움직임)
 - 방향키: 앞/뒤(x), 좌/우(y) / 왼쪽 스틱 위아래: 올리기/내리기(z) / 오른쪽 스틱 위아래: 접근 각도
-- 입력 -> 목표 (x, y, z, pitch) 를 조금씩 이동 -> 수치 IK -> /arm_controller/joint_trajectory
+- TCP 속도 입력 -> DLS Velocity IK 1회 -> 관절 속도 적분 -> /arm_controller/joint_trajectory
 - 목표가 작업 공간 밖이거나 관절 한계에 걸려 IK가 실패하면 그 방향으로는 더 가지 않음
 - 그리퍼: R2 닫기, L2 열기 (/gripper_controller/gripper_cmd 액션)
 - ✕: 통신이 끊겨 팔이 꺼졌을 때 하드웨어와 컨트롤러를 다시 켬
@@ -431,31 +431,18 @@ class JoyTeleop(Node):
             self.get_logger().warn('arm is lagging behind the command, wait', throttle_duration_sec=1.0)
             return
 
-        delta = np.array([*(v * dt), w * dt])
-        new_target, q, ok = self.target + delta, None, False
-        # 관절이 한 주기에 max_joint_step 보다 많이 돌아야 하면 거부하지 않고 이동량을 줄여서 다시 풂
-        # (= 그 자세에서는 자동으로 느려짐). 특이점 근처처럼 아무리 줄여도 안 되면 그때 멈춤
-        for _ in range(4):
-            # 한 주기 이동은 보통 2~5번에 풀림. 못 가는 목표에서 60번 다 돌며 주기를 넘기지 않게 15번으로 제한
-            q, ok = self.kin.ik(new_target, self.q_cmd, max_iter=15)
-            if not ok:
-                break
-            step = float(np.max(np.abs(q - self.q_cmd)))
-            if step <= self.max_joint_step:
-                break
-            delta = delta * (0.95 * self.max_joint_step / step)
-            new_target = self.target + delta
-            ok = False
-        if not ok:
-            # 도달 불가(작업 공간 끝, 관절 한계, 특이점) -> 이번 이동은 무시
-            self.get_logger().warn('target unreachable, hold', throttle_duration_sec=1.0)
+        # 이전 명령각에서 속도를 구한다. 실제 팔과의 차이는 위의 lead 검사로 제한한다.
+        q = self.kin.velocity_step(self.q_cmd, np.array([*v, w]), dt, self.max_joint_step)
+        if q is None:
+            self.get_logger().warn('joint limit, pitch reversal or invalid velocity, hold', throttle_duration_sec=1.0)
             return
         if not self.workspace.allows(self.violation(self.q_cmd), self.violation(q)):
             # 바닥/최대 범위 밖이거나 본체·라이다·카메라 쪽으로 더 들어가는 이동 -> 무시
             self.get_logger().warn('workspace limit, hold', throttle_duration_sec=1.0)
             return
 
-        self.target, self.q_cmd = new_target, q
+        self.q_cmd = q
+        self.target = self.kin.task(q)  # 제한을 적용한 명령각의 TCP를 시각화
         self.send_joints(q, dt)
 
     def lead(self):
