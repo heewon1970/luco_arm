@@ -22,7 +22,10 @@ class ArmMotion:
     def __init__(self, mission):
         self.mission = mission
         self.cfg = mission.cfg
-        self.vel_scale = mission.param('velocity_scale', 0.5)
+        # MoveIt 속도·가속도 배율 (joint_limits 1.0 rad/s, 2.0 rad/s^2 에 곱함).
+        # 2026-12-19 실물: 0.5 는 가속 때 전류가 튀어 통신이 2.04 s 끊김 (error_timeout 2 s 초과) -> 0.3.
+        # 끊김 원인(전원·통신선)을 고치기 전에는 올리지 말 것
+        self.vel_scale = mission.param('velocity_scale', 0.3)
         self.plan_time = mission.param('planning_time', 5.0)
         self.step_timeout = mission.param('step_timeout', 30.0)
         self.loaded = False
