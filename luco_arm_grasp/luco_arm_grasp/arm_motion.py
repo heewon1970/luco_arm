@@ -22,7 +22,7 @@ class ArmMotion:
     def __init__(self, mission):
         self.mission = mission
         self.cfg = mission.cfg
-        self.vel_scale = mission.param('velocity_scale', 0.3)
+        self.vel_scale = mission.param('velocity_scale', 0.5)
         self.plan_time = mission.param('planning_time', 5.0)
         self.step_timeout = mission.param('step_timeout', 30.0)
         self.loaded = False
