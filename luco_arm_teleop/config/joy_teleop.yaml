@@ -20,6 +20,9 @@ arm_joy_teleop:
     max_joint_step: 0.04
     # 명령이 실제 팔보다 이 값(rad)보다 앞서면 기다림. 손을 뗐을 때 더 움직이는 양의 상한
     max_lead: 0.15
+    # 조작 시작 시 두 조건을 모두 만족하면 컨트롤러의 마지막 명령을 기준으로 사용
+    reference_timeout: 0.5     # s, 명령 수신 후 경과 시간이 이 값 미만
+    reference_tolerance: 0.15  # rad, 명령과 측정값의 최대 관절각 차이가 이 값 미만
     deadzone: 0.15
     joy_timeout: 0.5       # s, /joy 가 이 시간 동안 안 오면 멈춤
 
@@ -28,6 +31,7 @@ arm_joy_teleop:
     use_deadman: false
     deadman_button: 4
     # 통신이 끊겨 팔이 꺼졌을 때(bringup 에 'Deactivating ... LucoArmSystem') 누르면 하드웨어와 컨트롤러를 다시 켬
+    recover_timeout: 60.0  # s, 복구 서비스 전체 응답 대기 한도
     recover_button: 0      # ✕
     # 방향키: 앞/뒤(x), 좌/우(y). 누르고 있는 동안 dpad_speed 로 이동
     # (방향은 예전 왼쪽 스틱과 같게: 위 = 팔이 뻗은 쪽(카메라 쪽, -x), 오른쪽 = +y)
@@ -49,9 +53,11 @@ arm_joy_teleop:
     # 닫기/열기 각도는 arm.yaml (gripper_closed / gripper_open)
 
     # ---- 프리셋 자세 (버튼 -> 그 관절각으로 천천히 이동, 방향키/스틱을 움직이면 그 자리에서 멈춤) ----
-    # 자세 값은 arm.yaml 의 preset_names / preset_poses. 여기는 버튼만 (같은 순서).
+    # 버튼 순서는 arm.yaml의 preset_names와 동일. △만 텔레옵 전용 자세 사용.
     # 남은 버튼: 4 L1, 5 R1, 9 Options, 11/12 스틱 누르기 (8 만들기는 모드 전환, luco_joy 가 씀)
     # 가는 길이 금지 영역으로 들어가면 움직이지 않고 경고만 냄
+    # 빈손 기준 보상 전 관절각 [rad]. arm.yaml의 grasp는 기존 중력보상 기준으로 유지.
+    triangle_pose: [-0.00000260, 2.04410316, 1.74194568, -1.21475241]
     preset_buttons: [1, 2, 3]         # ○ home, △ grasp, □ place_lidar
     preset_speed: 0.6      # rad/s (가장 많이 도는 관절 기준)
     # 관절1 을 via_rotate_min [rad] 넘게 돌리는 프리셋(예: △ 에서 □ place_lidar)은 via_preset 을 먼저 들렀다가 감.

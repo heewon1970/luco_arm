@@ -36,3 +36,13 @@ def test_analytic_matches_fk():
 def test_unreachable():
     k = ArmKinematics(URDF, 'base', 'tip', [-0.1, 0.03, 0.0], [-1.0, 0.0, 0.0])
     assert k.ik_analytic_all([2.0, 0.0, 0.3, 0.0]) == []
+
+
+def test_nearest_solution():
+    ref = [0., 0., 0., 0.]
+    far = np.array([1., 1., 0., 0.])
+    first = np.array([1.5, 0., 0., 0.])
+    best, ok = ArmKinematics.nearest_solution([far, first, -first], ref)
+    assert ok and best is first
+    fallback, ok = ArmKinematics.nearest_solution([], ref)
+    assert not ok and np.array_equal(fallback, ref)

@@ -12,6 +12,23 @@ approach_axis: [-0.999913, 0.013218, 0.0]
 # 움직이는 관절. 관절 한계는 URDF(luco_description 의 <limit>) 하나에서 읽음 (MoveIt 과 같은 값)
 arm_joints: [arm_joint1, arm_joint2, arm_joint3, arm_joint4]
 
+# ---- MoveIt 자동 파지 (관절별 한계에 대한 배율, 0 초과 1 이하) ----
+# 2026-12-19 실물에서 두 값 모두 0.5일 때 가속 중 전류 급증과 통신 끊김(2.04초) 발생.
+velocity_scale: 0.3      # 최대 속도 배율
+acceleration_scale: 0.3  # 최대 가속도 배율
+
+# ---- MoveIt 이동 전 정지 확인 ----
+victim_replan_on_disconnect: true  # Victim 세모 이동과 XY 보정에만 적용
+# 자동 파지(grasp_supply) 모든 이동. 통신이 끊기면 MoveIt 목표를 취소하고 정지 확인 뒤 현재 관절 위치에서 재계획.
+# false = 기존처럼 원래 목표의 결과를 기다림. 실물 검증 전이라 기본 false (2026-12-23)
+grasp_replan_on_disconnect: false
+replan_max: 3  # 한 이동에서 허용하는 재계획 횟수 (victim 포함). 넘으면 미션 실패
+joint_state_timeout: 4.0  # s, 관절별 수신 제한 (공통)
+settle_tolerance: 0.005   # rad, 각 팔 관절의 구간 최대각 - 최소각
+settle_duration: 0.30     # s, 기존 10 Hz에서 3회 연속 비교한 시간
+settle_max_gap: 0.15      # s, 최신값의 최대 나이 및 연속 샘플 간격 (10 Hz 지터 허용)
+settle_timeout: 3.0       # s, 정지 확인 최대 대기 시간
+
 # ---- 그리퍼 (/gripper_controller/gripper_cmd, ParallelGripperCommand) ----
 gripper_joint: gripper_left_joint1
 # v2 ID 5 Reverse Mode: 열림 2048 = 0 rad, 닫힘 3072 = +pi/2 rad.
@@ -24,11 +41,11 @@ gripper_current_enabled: true
 gripper_current_normal: 150
 gripper_current_open: 15
 gripper_current_open_tolerance: 0.04  # rad, 열림 목표에서만 grip_stable_time 동안 확인
-joint_state_timeout: 0.5  # s, 관절별 수신 제한
 grip_release_tolerance: 0.08  # rad, 자동 파지 열림 확인
 grip_min: 0.90  # rad, 9.5 cm 상자 자동 파지
 grip_max: 1.15
 require_stalled: true  # 닫기 결과가 stalled이고 reached_goal이 false여야 함
+grip_confirm_timeout: 4.0  # s, 통신 복구와 안정성 확인을 포함한 파지 판정 한도
 grip_stable_time: 0.25  # s
 grip_stable_tolerance: 0.04  # rad
 
@@ -62,11 +79,19 @@ gravity_grip_range: [0.10, 1.25]  # 텔레옵에서 상자를 쥔 것으로 추�
 #             CV 위치가 다시 짧게 나오면 카메라 보정(camera_calib_tf)부터 고칠 것 (여기서 또 보정하면 두 번 보정됨)
 box_forward_offset: 0.00   # m, + = 상자를 로봇 앞쪽(base_link -x)으로 이만큼 더 멀리 봄
 
-# ---- 자동 파지 높이 (grasp_supply 와 box_target 이 같이 씀). TCP = 손가락 사이 지점 ----
+victim_max_xy: 0.10  # m, 손목 영상 중심 정렬 시 최대 수평 이동 거리 (초과 시 중단)
+
+# ---- 자동 파지 각도와 높이 (grasp_supply 와 box_target 이 같이 씀). TCP = 손가락 사이 지점 ----
 # 잡는 높이 = 상자 중심 높이 + grasp_height_offset. 상자 위 접근 높이 = 잡는 높이 + grasp_pre_height
+grasp_pitch_deg: 90.0  # 도. 90이면 수직 아래 방향. ROS pitch_deg 지정 시 해당 값 우선
 grasp_height_offset: 0.00  # m. 상자 중심과 같은 높이에서 파지. 양수면 더 높게 잡음.
 grasp_pre_height: 0.10     # m. 이만큼 위에서 내려가며 잡음
 place_drop: 0.10           # m. place_lidar 에 온 다음 같은 x, y, 각도로 이만큼 내려가서 놓고, 다시 올라와서 home 으로
+
+# ---- 운반 중 MoveIt 충돌 검사에 쥔 상자 포함 (luco_arm_grasp held_box) ----
+# 닫고 파지 확인 뒤 상자를 gripper_base_link 에 붙이고, 놓고 그리퍼를 연 뒤 뗌. padding 0 (라이다 충돌 박스에 여유 있음).
+attach_box: true
+box_size: 0.095            # m, 정육면체 한 변
 
 # ---- 작업 공간 제한 (arm_base_link 기준, m). 텔레옵이 씀 (MoveIt 은 URDF 충돌 모양을 씀) ----
 # RViz 에서 MarkerArray 디스플레이를 추가하고 토픽 /arm_joy_teleop/workspace 를 고르면 박스가 보임

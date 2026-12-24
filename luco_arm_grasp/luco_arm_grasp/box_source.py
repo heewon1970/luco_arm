@@ -1,7 +1,88 @@
 """lucoCV box_pose_node 의 상자 자세(GetBoxPose 응답)를 팔 좌표계(arm_base_link)로 바꿈."""
 import numpy as np
+from luco_interfaces.srv import GetBoxPose
 from rclpy.duration import Duration
 from rclpy.time import Time
+from tf2_ros import Buffer, TransformListener
+
+from luco_arm_common.lifecycle_group import LifecycleGroup
+
+
+DEFAULT_CLASS = '00_supply_box'
+DEFAULT_NODE = 'box_pose_node'
+POSE_TIMEOUT = 30.0
+TF_TIMEOUT = 5.0
+
+
+class BoxError(Exception):
+    """CV 응답 또는 좌표 변환 실패."""
+
+
+class BoxSource:
+    """상자 조회 창구. 대기 중 executor 진행은 CLI와 미션이 각자 담당한다."""
+
+    def __init__(self, node, cfg, class_name, nodes):
+        self.cfg = cfg
+        self.class_name = class_name
+        self.tf = Buffer()
+        self.listener = TransformListener(self.tf, node)
+        self.lifecycle = LifecycleGroup(node, nodes)
+        self.client = node.create_client(GetBoxPose, f'/{nodes[0]}/get_pose') if nodes else None
+
+    def activate(self):
+        self.lifecycle.set_target('active')
+
+    def deactivate(self):
+        self.lifecycle.set_target('inactive')
+
+    def ready(self):
+        try:
+            return self.client is not None and self.client.service_is_ready()
+        except Exception as exc:
+            raise BoxError(f'상자 인식 서비스 통신 실패 (준비 확인): {exc}') from exc
+
+    def request(self):
+        """현재 프레임으로 한 번만 추정한다. 재시도나 재검사는 하지 않는다."""
+        req = GetBoxPose.Request(class_name=self.class_name, refresh=True)
+        try:
+            return self.client.call_async(req)
+        except Exception as exc:
+            raise BoxError(f'상자 인식 서비스 통신 실패 (요청): {exc}') from exc
+
+    @staticmethod
+    def result(future):
+        try:
+            return future.result()
+        except Exception as exc:
+            raise BoxError(f'상자 인식 서비스 통신 실패 (응답): {exc}') from exc
+
+    @staticmethod
+    def validate(response, *, diagnostic=False):
+        if response is None:
+            raise BoxError('box_pose_node 응답 없음')
+        if not response.success:
+            prefix = 'box_pose 실패' if diagnostic else '상자 못 찾음'
+            raise BoxError(f'{prefix}: {response.message}')
+        if not diagnostic and not response.box.ok:
+            raise BoxError(f'상자 추정이 불확실함: {response.box.reason}')
+
+    @staticmethod
+    def fixed(center):
+        response = GetBoxPose.Response()
+        response.header.frame_id = 'base_link'
+        response.box.x, response.box.y, response.box.z = map(float, center)
+        response.message = 'fixed_box'
+        return response
+
+    def tf_ready(self, response):
+        return self.tf.can_transform(self.cfg['base_link'], response.header.frame_id, Time())
+
+    def transform(self, response):
+        out = to_arm(self.tf, response, self.cfg['base_link'],
+                     forward_offset=self.cfg['box_forward_offset'])
+        if not out['ok']:
+            raise BoxError(out['message'])
+        return out
 
 
 def _quat_to_rot(q):

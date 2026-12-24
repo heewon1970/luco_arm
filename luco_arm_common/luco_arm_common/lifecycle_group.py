@@ -77,36 +77,58 @@ class LifecycleGroup:
 
     def tick(self, now):
         for it in self.items:
-            if it.fut is not None:
-                if not it.fut.done():
-                    limit = GET_TIMEOUT if it.kind == 'get' else CHANGE_TIMEOUT
-                    if now - it.t > limit:
-                        it.fut, it.state = None, None
-                        it.error = f'{it.kind} 응답 없음'
-                    continue
-                r = it.fut.result()
-                it.fut = None
-                if it.kind == 'get':
-                    sid = r.current_state.id if r is not None else None
-                    it.state = sid if sid in NAMES else None    # 전환 중이면 다음 tick 에 다시
-                else:
-                    if r is None or not r.success:
-                        it.error = f'{it.kind} 실패'
-                        it.retry_at = now + RETRY_DELAY
-                        self.node.get_logger().warn(f'{it.name}: {it.kind} 실패',
-                                                    throttle_duration_sec=5.0)
-                    else:
-                        it.error = ''
-                    it.state = None
-                continue
-            if now < it.retry_at or not it.get.service_is_ready():
-                continue
-            if it.state is None:
-                it.fut, it.kind, it.t = it.get.call_async(GetState.Request()), 'get', now
-                continue
+            try:
+                self._tick_item(it, now)
+            except Exception as exc:
+                # 요청 전송과 Future.result() 모두 통신 예외를 던질 수 있다.
+                self._retry(it, now, f'{it.kind} {type(exc).__name__}: {exc}')
+
+    def _retry(self, it, now, reason):
+        # 전환이 실제 적용됐을 수 있으므로 상태부터 다시 조회한다.
+        it.fut, it.state = None, None
+        it.error = reason
+        it.retry_at = now + RETRY_DELAY
+        self.node.get_logger().warn(f'{it.name}: {reason}', throttle_duration_sec=5.0)
+
+    def _tick_item(self, it, now):
+        if it.fut is not None:
+            if not it.fut.done():
+                limit = GET_TIMEOUT if it.kind == 'get' else CHANGE_TIMEOUT
+                if now - it.t > limit:
+                    it.fut.cancel()
+                    self._retry(it, now, f'{it.kind} 응답 없음')
+                return
+            response = it.fut.result()
+            it.fut = None
+            if response is None:
+                self._retry(it, now, f'{it.kind} 응답 없음')
+            elif it.kind == 'get':
+                sid = response.current_state.id
+                it.state = sid if sid in NAMES else None
+                if it.state == TARGET_ID[self.target]:
+                    it.error = ''
+            elif not response.success:
+                self._retry(it, now, f'{it.kind} 실패')
+            else:
+                it.state, it.error = None, ''
+            return
+
+        if now < it.retry_at:
+            return
+        it.kind = 'get'
+        if not it.get.service_is_ready():
+            return
+        if it.state is None:
+            it.fut = it.get.call_async(GetState.Request())
+        else:
             step = next_transition(it.state, self.target)
-            if step is None or not it.change.service_is_ready():
-                continue
+            if step is None:
+                return
+            it.kind = step[1]
+            if not it.change.service_is_ready():
+                return
             req = ChangeState.Request()
             req.transition.id = step[0]
-            it.fut, it.kind, it.t = it.change.call_async(req), step[1], now
+            it.fut = it.change.call_async(req)
+            self.node.get_logger().info(f'{it.name}/change_state 전송: {it.kind} (id={step[0]})')
+        it.t = now

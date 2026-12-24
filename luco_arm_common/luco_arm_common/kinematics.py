@@ -306,7 +306,11 @@ class ArmKinematics:
 
     def ik_analytic(self, target, q_ref):
         """해석적 IK 중 q_ref 에서 관절이 가장 덜 움직이는 해 (|dq| 합). 반환: (q, 성공 여부), ik() 와 같은 형식."""
-        sols = self.ik_analytic_all(target)
+        return self.nearest_solution(self.ik_analytic_all(target), q_ref)
+
+    @staticmethod
+    def nearest_solution(sols, q_ref):
+        """계산된 후보 중 관절 이동량의 합이 가장 작은 해를 선택한다."""
         if not sols:
             return np.array(q_ref, dtype=float), False
         return min(sols, key=lambda q: np.abs(q - np.asarray(q_ref, dtype=float)).sum()), True

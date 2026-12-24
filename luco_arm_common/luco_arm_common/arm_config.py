@@ -26,7 +26,9 @@ class GravityCompensation:
     """실측 pitch 처짐으로 URDF 토크의 크기를 보정. yaw는 중력 방향을 바꾸지 않는다."""
 
     def __init__(self, cfg, model):
-        self.enabled = cfg['gravity_comp_enabled']
+        self.enabled = cfg['gravity_comp_enabled'] and model is not None
+        if model is None:
+            return  # 텔레옵 모델 초기화 실패 시 기존 무보상 동작 유지
         self.model = model
         self.scale = np.asarray(cfg['gravity_comp_scale'])
         self.limit = cfg['gravity_comp_max']
@@ -52,6 +54,17 @@ class GravityCompensation:
             weights = 1.0 / d2
             gain = weights @ self.gains[:, int(loaded)] / weights.sum()
         return np.clip(gain * self.scale * self.model.torque(q), -self.limit, self.limit)
+
+    def to_motor(self, q, loaded):
+        """보상 후 모터 명령각. 관절 한계 처리는 호출자가 결정한다."""
+        return q - self.offset(q, loaded)
+
+    def from_motor(self, q_sent, loaded):
+        """모터 명령각에서 보상 전 각도를 기존과 같이 세 번 반복해 추정한다."""
+        q = q_sent.copy()
+        for _ in range(3):
+            q = q_sent + self.offset(q, loaded)
+        return q
 
 
 def presets(cfg):

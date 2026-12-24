@@ -9,6 +9,7 @@
 
   <test_depend>python3-pytest</test_depend>
   <exec_depend>action_msgs</exec_depend>
+  <exec_depend>rcl_interfaces</exec_depend>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>luco_arm_moveit_config</exec_depend>
@@ -20,6 +21,7 @@
   <exec_depend>visualization_msgs</exec_depend>
   <exec_depend>luco_interfaces</exec_depend>
   <exec_depend>moveit_msgs</exec_depend>
+  <exec_depend>shape_msgs</exec_depend>
   <exec_depend>control_msgs</exec_depend>
   <exec_depend>std_srvs</exec_depend>
   <exec_depend>luco_arm_hardware</exec_depend>

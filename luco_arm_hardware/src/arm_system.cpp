@@ -1,7 +1,7 @@
 // Luco 팔 ros2_control 하드웨어 플러그인 (luco_arm_hardware/ArmSystem).
 //
 // 기본 DynamixelHardware(dynamixel_hardware_interface)를 그대로 상속해서 통신·위치 제어는
-// 전부 원래 드라이버가 하고, 여기서는 그리퍼 모터(ID 5)의 Goal Current 만 바꿔 씀.
+// 원래 드라이버가 담당한다. 이 플러그인은 그리퍼 전류와 통신 오류 후 복구를 관리한다.
 //   - 평소(닫는 중, 상자를 쥐고 있는 중): gripper_current_normal (arm.yaml, 지금 150 ≈ 0.5 A)
 //   - 완전히 열린 채로 grip_stable_time 동안 있으면: gripper_current_open (15) 로 낮춤 (발열·전류 절약)
 // 언제 어떤 전류를 쓸지는 current_policy.hpp 의 CurrentPolicy 가 정함.
@@ -12,19 +12,22 @@
 #include <ament_index_cpp/get_package_share_directory.hpp>
 #include <dynamixel_hardware_interface/dynamixel_hardware_interface.hpp>
 #include <pluginlib/class_list_macros.hpp>
+#include <sensor_msgs/msg/joint_state.hpp>
 #include <yaml-cpp/yaml.h>
+#include <algorithm>
+#include <vector>
 #include <chrono>
-#include <limits>
-#include <optional>
+#include <cmath>
 #include <string>
-#include <utility>
+#include <std_srvs/srv/trigger.hpp>
+#include <std_msgs/msg/string.hpp>
+#include "arm_safety.hpp"
 #include "current_policy.hpp"
 
 namespace luco_arm
 {
 using Base = dynamixel_hardware_interface::DynamixelHardware;
 using Callback = hardware_interface::CallbackReturn;
-using Result = hardware_interface::return_type;
 using Clock = std::chrono::steady_clock;
 
 // 그리퍼 모터의 gpio 이름 (xacro 의 <gpio name="dxl5">)
@@ -68,27 +71,40 @@ public:
       }
 
       // 여기서 원래 드라이버가 포트를 열고 모터 설정(xacro 의 param)을 씀
+      verified_start_ = true;
+      positioning_ = true;  // No inactive read/write before verified activation.
       if (Base::on_init(params) != Callback::SUCCESS) return Callback::ERROR;
 
-      // 원래 드라이버의 export 함수는 드라이버 내부 double 을 가리키는 핸들을 돌려줌.
-      // 그 핸들을 따로 보관해서 값을 직접 읽고 씀. 컨트롤러에 내보내는 인터페이스는 그대로라
-      // gripper_controller 는 이 플러그인이 있는지 모름.
-      //   current_  : 그리퍼 관절 effort 명령 = ID 5 Goal Current 로 써짐
-      //   target_   : 그리퍼 관절 position 명령 (gripper_controller 가 쓰는 목표 각도)
-      //   feedback_ : dxl5 Goal Current 상태 = 모터에서 다시 읽어 온 실제 설정값 (레지스터 102)
-      //   position_ : 그리퍼 관절 현재 각도
       const auto joint = cfg["gripper_joint"].as<std::string>();
-      for (auto & cmd : Base::export_command_interfaces()) {
-        if (cmd.get_name() == joint + "/effort") current_.emplace(std::move(cmd));
-        else if (cmd.get_name() == joint + "/position") target_.emplace(std::move(cmd));
-      }
-      for (auto & state : Base::export_state_interfaces()) {
-        if (state.get_name() == std::string(kGripperGpio) + "/Goal Current") feedback_.emplace(std::move(state));
-        else if (state.get_name() == joint + "/position") position_.emplace(std::move(state));
-      }
-      if (!current_ || !target_ || !feedback_ || !position_ || !current_->set_value(s.normal)) {
-        throw std::runtime_error("Missing Luco gripper interfaces");
-      }
+      current_ = joint_command(joint, "effort");
+      target_ = joint_command(joint, "position");
+      output_ = filtered_command(joint, "position");
+      feedback_ = motor_state(kGripperGpio, "Goal Current");
+      position_ = joint_state(joint, "position");
+      // 제어용 위치와 수신 유효성을 같은 패킷으로 보낸다. RViz용 /joint_states는 그대로 둔다.
+      sample_.name = cfg["arm_joints"].as<std::vector<std::string>>();
+      sample_.name.push_back(joint);
+      sample_.position.resize(sample_.name.size());
+      positions_.clear();
+      for (const auto & name : sample_.name) positions_.push_back(joint_state(name, "position"));
+      samples_ = std::make_unique<SamplePublisher>(
+        this->create_publisher<Sample>("/arm/hardware_feedback", rclcpp::QoS(10)));
+      // Base::read spins this service on the bus thread. No second serial-port owner.
+      const auto & gpios = params.hardware_info.gpios;
+      with_pan_ = std::any_of(gpios.begin(), gpios.end(),
+        [](const auto & gpio) {return gpio.name == "dxl0";});
+      overload_event_ = this->create_publisher<std_msgs::msg::String>(
+        "/arm_hardware/overload", rclcpp::QoS(1));
+      check_ = this->create_service<Check>("/arm_hardware/check_motors",
+        [this](Check::Request::SharedPtr, Check::Response::SharedPtr response) {
+          response->message = faults();
+          response->success = response->message.empty();
+        });
+      sync_ = this->create_service<Check>("/arm_hardware/sync_positions",
+        [this](Check::Request::SharedPtr, Check::Response::SharedPtr response) {
+          response->success = sync_hold(response->message);
+        });
+      *current_ = s.normal;
       return Callback::SUCCESS;
     } catch (const std::exception & e) {
       RCLCPP_ERROR(log_, "%s", e.what());
@@ -96,69 +112,149 @@ public:
     }
   }
 
-  // ---------------- 활성화: 토크를 켜기 전에 전류를 normal 로 맞춤 ----------------
+  hardware_interface::return_type read(
+    const rclcpp::Time & time, const rclcpp::Duration & period) override
+  {
+    using Result = hardware_interface::return_type;
+    if (locked()) return Result::ERROR;
+    const auto result = Base::read(time, period);
+    if (result != Result::OK || !started_ || positioning_) return result;
+    if (!overload_.detect([this](uint8_t id) {return fresh_overload_shutdown(id);})) {
+      return result;
+    }
+    // ERROR stops controllers. Do not block the cyclic read with a reboot or
+    // continue sending pre-fault trajectories while the supervisor cancels goals.
+    positioning_ = true;
+    overload_at_ = Clock::now();
+    std_msgs::msg::String event;
+    event.data = locked() ? "locked" : std::to_string(overload_.id);
+    RCLCPP_ERROR(log_, "Overload shutdown: %s", event.data.c_str());
+    overload_event_->publish(event);
+    return Result::ERROR;
+  }
+
+  // After a read/write timeout let controller_manager configure the arm again.
+  Callback on_error(const rclcpp_lifecycle::State &) override
+  {
+    if (locked() || pending()) return Callback::SUCCESS;
+    if (!started_) return Callback::ERROR;
+    recovering_ = true;
+    positioning_ = true;
+    return Callback::SUCCESS;
+  }
+
+  Callback on_configure(const rclcpp_lifecycle::State &) override
+  {
+    if (locked()) return Callback::FAILURE;
+    if (pending() || !started_ || recovering_) return Callback::SUCCESS;
+    return release_for_positioning() ? Callback::SUCCESS : Callback::FAILURE;
+  }
+
+  Callback on_deactivate(const rclcpp_lifecycle::State &) override
+  {
+    if (locked() || pending() || recovering_) return Callback::SUCCESS;
+    return release_for_positioning() ? Callback::SUCCESS : Callback::ERROR;
+  }
+
   Callback on_activate(const rclcpp_lifecycle::State & state) override
   {
-    // Base::on_activate 가 토크를 켜기 전에 모든 목표값(effort 포함)을 한 번 씀.
-    // 그때 normal 이 나가도록 먼저 넣어 둠.
-    if (!current_->set_value(settings_.normal)) return Callback::ERROR;
+    if (locked()) return Callback::FAILURE;
+    if (pending()) {
+      const bool ok = overload_.attempt([this](uint8_t id) {
+          if (Clock::now() - overload_at_ > std::chrono::seconds(15)) return false;
+          if (!restore_overloaded_motor(id, id == 5 ? 5 : 3, 2048, 3072)) return false;
+          std::string reason;
+          if (!sync_hold(reason)) {
+            RCLCPP_ERROR(log_, "Post-overload hold failed: %s", reason.c_str());
+            return false;
+          }
+          return true;
+        });
+      if (!ok) {
+        RCLCPP_ERROR(log_, "Overload recovery failed. No automatic retry.");
+        return Callback::FAILURE;
+      }
+      positioning_ = false;
+      RCLCPP_INFO(log_, "ID %u overload recovery: current position synced, torque ON verified",
+        unsigned(overload_.id));
+      return Callback::SUCCESS;
+    }
+    if (recovering_) {
+      std::string reason;
+      if (!sync_hold(reason)) {
+        RCLCPP_ERROR(log_, "Powered recovery failed: %s", reason.c_str());
+        return Callback::FAILURE;
+      }
+      recovering_ = false;
+      positioning_ = false;
+      return Callback::SUCCESS;
+    }
     const auto result = Base::on_activate(state);
     if (result != Callback::SUCCESS) return result;
-
-    // 켜질 때의 그리퍼 목표 각도에서 정책을 새로 시작 (예전 상태가 남지 않게)
-    const double initial = target_->get_optional().value_or(NAN);
-    if (!std::isfinite(initial)) {
+    if (!std::isfinite(*target_)) {
       Base::on_deactivate(state);
       return Callback::ERROR;
     }
-    policy_.reset(initial);
-    last_read_ = NAN;
+    started_ = true;
+    policy_.reset(*target_);
     reported_ = false;
     return Callback::SUCCESS;
   }
 
-  // ---------------- 읽기 (매 주기, write 보다 먼저) ----------------
-  Result read(const rclcpp::Time & time, const rclcpp::Duration & period) override
+private:
+  using Check = std_srvs::srv::Trigger;
+  rclcpp::Service<Check>::SharedPtr check_, sync_;
+  OverloadRecovery overload_;
+  Clock::time_point overload_at_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr overload_event_;
+  bool pending() const {return overload_.state == OverloadRecovery::State::Pending;}
+  bool locked() const {return overload_.state == OverloadRecovery::State::Locked;}
+  bool recovering_ = false;
+  bool with_pan_ = false;
+
+  std::string faults()
   {
-    // feedback_ 에 NaN 을 먼저 넣어 두고, 버스 읽기가 성공했을 때만 진짜 값으로 바뀌게 함.
-    // (원래 드라이버는 통신이 잠깐 끊겨도 error_timeout_ms 동안은 OK 를 돌려주므로,
-    //  NaN 이면 "이번 주기에 새로 읽은 값이 없음" 으로 구분)
-    // Present Current(126)는 실제 부하 전류라 확인에 못 씀 -> Goal Current(102)를 읽어 확인.
-    // 재부팅(복구) 요청이 들어오면 read() 안에서 Base::start 가 불릴 수 있는데,
-    // 그때 첫 패킷이 normal 로 나가도록 effort 명령도 normal 로 넣어 둠 (메모리만 바뀜, 버스에는 안 씀).
-    if (!current_->set_value(settings_.normal) ||
-      !feedback_->set_value(std::numeric_limits<double>::quiet_NaN())) return Result::ERROR;
-    const auto result = Base::read(time, period);
-    last_read_ = result == Result::OK ? feedback_->get_optional().value_or(NAN) : NAN;
-    return result;
+    return motor_faults([this](uint8_t id, const char * item, uint32_t & v) {
+      return read_register(id, item, v);
+    }, with_pan_);
   }
 
-  // ---------------- 쓰기 (매 주기): 정책이 정한 전류·각도를 모터로 ----------------
-  Result write(const rclcpp::Time & time, const rclcpp::Duration & period) override
+  bool sync_hold(std::string & reason)
   {
-    const auto goal = target_->get_optional().value_or(NAN);  // 컨트롤러가 원하는 그리퍼 각도
-    const double now = std::chrono::duration<double>(Clock::now().time_since_epoch()).count();
-    // last_read_ 는 한 번만 쓰고 NaN 으로 비움 (같은 읽기 값을 두 주기에 쓰지 않게)
-    const auto out = policy_.step(settings_, now, goal, position_->get_optional().value_or(NAN),
-      std::exchange(last_read_, NAN));
+    reason = powered_sync([this] {return faults();}, [this] {return sync_powered_positions();});
+    if (!reason.empty()) return false;
+    policy_.reset(*target_);
+    reported_ = false;
+    return true;
+  }
 
-    // 막힘(blocked)은 처음 한 번만 로그
+  void prepare_commands(bool starting, bool fresh) override
+  {
+    // 최초 활성화와 재부팅 모두 토크를 켜기 전에 현재 위치와 기본 전류를 전송한다.
+    if (starting) {
+      *current_ = settings_.normal;
+      *output_ = *target_;
+      return;
+    }
+    // 발행기가 바빠도 누락된 읽기 실패를 다음 정상값보다 먼저 전달한다.
+    if (!fresh) pending_gap_ = true;
+    sample_.header.stamp = this->now();
+    for (size_t i = 0; i < positions_.size(); ++i) {
+      sample_.position[i] = pending_gap_ ? NAN : *positions_[i];
+    }
+    if (samples_->try_publish(sample_)) pending_gap_ = false;
+
+    const double now = std::chrono::duration<double>(Clock::now().time_since_epoch()).count();
+    const auto out = policy_.step(settings_, now, *target_, *position_, fresh ? *feedback_ : NAN);
     if (out.blocked && !reported_) {
       RCLCPP_ERROR(log_, "Gripper command blocked: Goal Current %.0f not confirmed. "
         "Return to previous target to reset.", settings_.normal);
     }
     reported_ = out.blocked;
-
-    // 정책이 정한 전류와 각도로 잠깐 바꿔서 원래 드라이버가 모터에 쓰게 함
-    if (!current_->set_value(out.current) || !target_->set_value(out.position)) return Result::ERROR;
-    const auto result = Base::write(time, period);
-    // 컨트롤러가 준 목표 각도로 되돌려 놓음. 정책이 각도를 잠깐 붙잡고 있어도
-    // 컨트롤러 쪽에서는 자기 명령이 그대로 보이게.
-    if (!target_->set_value(goal)) return Result::ERROR;
-    return result;
+    *current_ = out.current;
+    *output_ = out.position;
   }
 
-private:
   // xacro 의 <gpio name="dxl5"> 에서 Current Limit param 을 찾아 숫자로 돌려줌
   static double gripper_current_limit(const hardware_interface::HardwareInfo & info)
   {
@@ -174,9 +270,18 @@ private:
   rclcpp::Logger log_ = rclcpp::get_logger("luco_arm_hardware");
   Settings settings_{};       // arm.yaml 에서 읽은 그리퍼 전류 설정
   CurrentPolicy policy_;      // 언제 어떤 전류를 쓸지 정함 (current_policy.hpp)
-  std::optional<hardware_interface::CommandInterface> current_, target_;
-  std::optional<hardware_interface::StateInterface> feedback_, position_;
-  double last_read_ = NAN;    // 이번 주기에 모터에서 읽은 Goal Current (못 읽었으면 NaN)
+  double * current_ = nullptr;
+  double * output_ = nullptr;  // 모터 전송용 위치. 컨트롤러의 목표값은 그대로 유지한다.
+  const double * target_ = nullptr;
+  const double * feedback_ = nullptr;
+  const double * position_ = nullptr;
+  using Sample = sensor_msgs::msg::JointState;
+  using SamplePublisher = realtime_tools::RealtimePublisher<Sample>;
+  bool pending_gap_ = false;
+  Sample sample_;
+  std::vector<const double *> positions_;
+  std::unique_ptr<SamplePublisher> samples_;
+  bool started_ = false;
   bool reported_ = false;     // 막힘 로그를 이미 남겼는지
 };
 }  // namespace luco_arm
